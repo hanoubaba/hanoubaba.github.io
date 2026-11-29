@@ -296,69 +296,8 @@ async function setDefaultTimeframe(mode) {
   return changed;
 }
 
-/** 趋势力多选：小=m20（-20%），大=p20（20%），选项与档位一对一 */
-function canonicalizeChaseTierIds(list) {
-  const alias = {
-    small: 'm20',
-    小: 'm20',
-    m20: 'm20',
-    '-20%': 'm20',
-    large: 'p20',
-    大: 'p20',
-    p20: 'p20',
-    '20%': 'p20',
-  };
-  const picked = new Set();
-  (Array.isArray(list) ? list : []).forEach((item) => {
-    const key = String(item ?? '').trim();
-    const mapped = alias[key];
-    if (mapped) picked.add(mapped);
-  });
-  return CHASE_TIER_DEFS.map((tier) => tier.id).filter((id) => picked.has(id));
-}
-
-function normalizeChaseTierIds(value) {
-  if (Array.isArray(value)) {
-    const ids = canonicalizeChaseTierIds(value);
-    return ids.length ? ids : CHASE_TIER_DEFAULT_IDS.slice();
-  }
-  const raw = String(value ?? '').trim();
-  if (!raw) return CHASE_TIER_DEFAULT_IDS.slice();
-  if (raw === 'small' || raw === '小') return ['m20'];
-  // 旧单选「大」同时包含 -20% 与 20%，展开成两个已选项
-  if (raw === 'large' || raw === '大') return ['m20', 'p20'];
-  if (raw === 'medium' || raw === '中') return CHASE_TIER_DEFAULT_IDS.slice();
-  let list = [];
-  if (raw.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(raw);
-      list = Array.isArray(parsed) ? parsed : raw.split(/[,|]/);
-    } catch {
-      list = raw.split(/[,|]/);
-    }
-  } else {
-    list = raw.split(/[,|\s]+/);
-  }
-  const ids = canonicalizeChaseTierIds(list);
-  return ids.length ? ids : CHASE_TIER_DEFAULT_IDS.slice();
-}
-
-function getConfiguredChaseTierIds() {
-  return normalizeChaseTierIds(chaseVisibleTierIds);
-}
-
-function serializeChaseTierIds(ids) {
-  return normalizeChaseTierIds(ids).join(',');
-}
-
-function getVisibleChaseTierDefs() {
-  const selected = new Set(getConfiguredChaseTierIds());
-  // 后台展示统一用 -20% / 20%；配置菜单文案仍为「小 / 大」
-  return CHASE_TIER_DEFS.filter((tier) => selected.has(tier.id));
-}
-
 function getChaseTakeProfitR() {
-  return Number(getVisibleChaseTierDefs()[0]?.takeProfitR) || 2.5;
+  return Number(CHASE_TIER_DEFS[0]?.takeProfitR) || 2.5;
 }
 
 function getChaseTierCapitalFactorByRate(rate) {
@@ -367,9 +306,9 @@ function getChaseTierCapitalFactorByRate(rate) {
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
-/** 追模式：按趋势力多选结果展示档位；震荡档 capitalFactor=0.5 */
+/** 追模式：固定展示全部档位；本金按 capitalFactor 递减一半 */
 function getChaseConcessionRates() {
-  return getVisibleChaseTierDefs().map((tier) => {
+  return CHASE_TIER_DEFS.map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
     return {
       rate: Number(tier.rate),
@@ -380,67 +319,14 @@ function getChaseConcessionRates() {
   });
 }
 
-function persistChaseTierFallback(ids) {
-  try {
-    localStorage.setItem(CHASE_TIERS_STORAGE_KEY, serializeChaseTierIds(ids));
-  } catch {
-    // ignore
-  }
-}
-
-function applyChaseTierLocal(value) {
-  const next = normalizeChaseTierIds(value);
-  const changed = serializeChaseTierIds(next) !== serializeChaseTierIds(chaseVisibleTierIds);
-  chaseVisibleTierIds = next;
-  persistChaseTierFallback(next);
-  syncChaseTierUI();
-  if (typeof currentPage !== 'undefined' && currentPage === 'admin') {
-    renderAdminListItems();
-  }
-  if (typeof isFrontTrendMode === 'function' && isFrontTrendMode() && isChaseMode(getTimeframeMode('trend'))) {
-    autoGenerateIfReady();
-  }
-  return changed;
-}
-
-function loadChaseTier() {
-  try {
-    const stored = localStorage.getItem(CHASE_TIERS_STORAGE_KEY);
-    if (stored) applyChaseTierLocal(stored);
-    else applyChaseTierLocal(CHASE_TIER_DEFAULT_IDS);
-  } catch {
-    applyChaseTierLocal(CHASE_TIER_DEFAULT_IDS);
-  }
-  return getConfiguredChaseTierIds();
-}
-
-function syncChaseTierUI() {
-  const selected = new Set(getConfiguredChaseTierIds());
-  document.querySelectorAll('[data-chase-option]').forEach((btn) => {
-    const id = btn.getAttribute('data-chase-option');
-    const active = selected.has(id);
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+/** 追模式展示：操作本金多的在前 */
+function sortChaseConcessionItemsByCapitalDesc(items) {
+  return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
+    const fa = getChaseTierCapitalFactorByRate(a?.rate);
+    const fb = getChaseTierCapitalFactorByRate(b?.rate);
+    if (Math.abs(fb - fa) > 1e-12) return fb - fa;
+    return Number(b?.rate) - Number(a?.rate);
   });
-}
-
-async function toggleChaseTier(tierId) {
-  const id = String(tierId ?? '').trim();
-  if (!CHASE_TIER_DEFS.some((tier) => tier.id === id)) return false;
-  const current = getConfiguredChaseTierIds();
-  const exists = current.includes(id);
-  if (exists && current.length <= 1) {
-    showToast('至少保留一个趋势力');
-    return false;
-  }
-  const next = exists ? current.filter((item) => item !== id) : current.concat(id);
-  const changed = applyChaseTierLocal(next);
-  try {
-    await saveAppSettings({ chase_tiers: serializeChaseTierIds(next) });
-  } catch {
-    // 本地已更新；后端失败时仍可本机使用
-  }
-  return changed;
 }
 
 let trendTimeframeMode = DEFAULT_TIMEFRAME;
@@ -464,14 +350,13 @@ const CONCESSION_RATES_BASIC = [
   { rate: 0, display: true, costShare: 1 / 3 },
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
-/** 追模式趋势力：小=-20%，大=20%；配置菜单多选，选项与档位一对一 */
+/** 追模式固定档位：始终全展示；本金依次减半，按本金从多到少排列 */
 const CHASE_TIER_DEFS = [
-  // 震荡档：可用资金为一半；止盈止损与趋势档一致（同 takeProfitR / 同止损价）
-  { id: 'm20', rate: -0.2, takeProfitR: 2.5, capitalFactor: 0.5, label: '-20%' },
   { id: 'p20', rate: 0.2, takeProfitR: 2.5, capitalFactor: 1, label: '+20%' },
+  { id: 'm20', rate: -0.2, takeProfitR: 2.5, capitalFactor: 0.5, label: '-20%' },
+  { id: 'm50', rate: -0.5, takeProfitR: 2.5, capitalFactor: 0.25, label: '-50%' },
+  { id: 'm80', rate: -0.8, takeProfitR: 2.5, capitalFactor: 0.125, label: '-80%' },
 ];
-const CHASE_TIER_DEFAULT_IDS = ['m20'];
-const CHASE_TIERS_STORAGE_KEY = 'ok_chase_tiers';
 /** 追模式止盈小：1.5R；止盈大用各档 takeProfitR（当前均为 2.5R） */
 const CHASE_TAKE_PROFIT_SMALL_R = 1.5;
 /** 普通止盈小：盈利 = 3 × 单位本金（即 3R）对应价格 */
@@ -500,9 +385,7 @@ let cachedKellyRatio = KELLY_RATIO_DEFAULT;
 let kellyRatioColumnAvailable = true;
 let defaultTimeframeColumnAvailable = true;
 let developerModeColumnAvailable = true;
-let chaseTiersColumnAvailable = true;
 let isDeveloperMode = false;
-let chaseVisibleTierIds = CHASE_TIER_DEFAULT_IDS.slice();
 
 function loadCachedKellyRatioFallback() {
   try {
@@ -834,7 +717,6 @@ function restoreConfigForm() {
   restoreMultiplierInput();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
-  syncChaseTierUI();
 }
 
 function isMissingSettingsColumnError(errorText, columnName) {
@@ -853,7 +735,6 @@ function getAppSettingsSnapshot() {
     kelly_ratio: getMultiplier(),
     default_timeframe: getConfiguredDefaultTimeframe(),
     developer_mode: Boolean(isDeveloperMode),
-    chase_tiers: serializeChaseTierIds(getConfiguredChaseTierIds()),
   };
 }
 
@@ -862,7 +743,6 @@ function buildAppSettingsSelectFields() {
   if (kellyRatioColumnAvailable) fields.push('kelly_ratio');
   if (defaultTimeframeColumnAvailable) fields.push('default_timeframe');
   if (developerModeColumnAvailable) fields.push('developer_mode');
-  if (chaseTiersColumnAvailable) fields.push('chase_tiers');
   return fields.join(',');
 }
 
@@ -878,10 +758,6 @@ function markMissingSettingsColumn(errorText) {
   }
   if (developerModeColumnAvailable && isMissingSettingsColumnError(errorText, 'developer_mode')) {
     developerModeColumnAvailable = false;
-    changed = true;
-  }
-  if (chaseTiersColumnAvailable && isMissingSettingsColumnError(errorText, 'chase_tiers')) {
-    chaseTiersColumnAvailable = false;
     changed = true;
   }
   return changed;
@@ -921,11 +797,6 @@ async function fetchAppSettings() {
   } else {
     loadDeveloperMode();
   }
-  if (chaseTiersColumnAvailable && row?.chase_tiers != null) {
-    applyChaseTierLocal(row.chase_tiers);
-  } else {
-    loadChaseTier();
-  }
   restoreConfigForm();
   return getAdminTierFixedOpenCost();
 }
@@ -959,14 +830,6 @@ async function saveAppSettings(patch = {}) {
     if (developerModeColumnAvailable) payload.developer_mode = enabled;
     else {
       applyDeveloperModeLocal(enabled);
-      localOnlyApplied = true;
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'chase_tiers')) {
-    const tiers = serializeChaseTierIds(patch.chase_tiers);
-    if (chaseTiersColumnAvailable) payload.chase_tiers = tiers;
-    else {
-      applyChaseTierLocal(tiers);
       localOnlyApplied = true;
     }
   }
@@ -1017,10 +880,6 @@ async function saveAppSettings(patch = {}) {
         if (developerModeColumnAvailable) retryPatch.developer_mode = payload.developer_mode;
         else applyDeveloperModeLocal(payload.developer_mode);
       }
-      if (payload.chase_tiers != null) {
-        if (chaseTiersColumnAvailable) retryPatch.chase_tiers = payload.chase_tiers;
-        else applyChaseTierLocal(payload.chase_tiers);
-      }
       if (Object.keys(retryPatch).length) await saveAppSettings(retryPatch);
       return getAppSettingsSnapshot();
     }
@@ -1036,9 +895,6 @@ async function saveAppSettings(patch = {}) {
   }
   if (payload.developer_mode != null) {
     applyDeveloperModeLocal(payload.developer_mode);
-  }
-  if (payload.chase_tiers != null) {
-    applyChaseTierLocal(payload.chase_tiers);
   }
   return getAppSettingsSnapshot();
 }
@@ -2558,11 +2414,9 @@ async function enterAuthenticatedApp() {
   showApp();
   loadDeveloperMode();
   loadDefaultTimeframe();
-  loadChaseTier();
   loadCachedKellyRatioFallback();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
-  syncChaseTierUI();
   syncUnitCostUI();
   try {
     await fetchAppSettings();
@@ -4185,6 +4039,7 @@ function renderConcessionsHtml({
   wrapperClass,
   reverseOrder = false,
   sortByRateAsc = false,
+  sortByChaseCapitalDesc = false,
   reversePriceQty = false,
   assistLabels = false,
   formatRate = formatConcessionPercent,
@@ -4200,8 +4055,10 @@ function renderConcessionsHtml({
   if (reverseOrder) {
     // 趋势力预测等：按倍数从高到低
     displayItems = displayItems.slice().reverse();
+  } else if (sortByChaseCapitalDesc) {
+    // 追模式：操作本金多的在前（+20% → -20% → -50% → -80%）
+    displayItems = sortChaseConcessionItemsByCapitalDesc(displayItems);
   } else if (sortByRateAsc) {
-    // 追模式：按档位 -20% → 00% → 20%（对应趋势力小/中/大）
     displayItems = displayItems.slice().sort((a, b) => Number(a.rate) - Number(b.rate));
   } else if (!sideActionsMode && !assistLabels && displayItems.some((item) => toNumber(String(item?.quantity ?? '').replace(/,/g, '')) != null)) {
     // 趋势立项 / 趋势辅助 5 档：数量小的在上方
@@ -4349,6 +4206,7 @@ function renderAdminConcessionsHtml(concessions, stopLabel, options = {}) {
     reversePriceQty: options.reversePriceQty === true,
     reverseOrder: options.reverseOrder === true,
     sortByRateAsc: options.sortByRateAsc === true,
+    sortByChaseCapitalDesc: options.sortByChaseCapitalDesc === true,
     assistLabels: options.assistLabels === true,
     formatRate: options.formatRate,
     groupBestPeers: options.groupBestPeers !== false,
@@ -5872,7 +5730,7 @@ function buildAdminListItemHtml(row) {
       ...(isChaseTrend
         ? {
           formatRate: getChaseConcessionLabel,
-          sortByRateAsc: true,
+          sortByChaseCapitalDesc: true,
         }
         : {}),
       ...(showCounterTrend
@@ -7504,12 +7362,6 @@ document.querySelectorAll('[data-default-timeframe]').forEach((btn) => {
         if (changed) showToast(`前台默认时间维度已设为 ${normalizeDefaultTimeframe(next)}`);
       })
       .catch(() => {});
-  });
-});
-document.querySelectorAll('[data-chase-option]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const id = btn.getAttribute('data-chase-option');
-    toggleChaseTier(id).catch(() => {});
   });
 });
 const btnTabMethodology = document.getElementById('btn-tab-methodology');
