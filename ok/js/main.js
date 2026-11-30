@@ -5878,6 +5878,11 @@ function renderAdminListItems() {
 const expireAlertShownKeys = new Set();
 const expireAlertQueue = [];
 let expireAlertOpen = false;
+let expireAlertAudioUnlocked = false;
+let expireKeepAliveAudio = null;
+let expireSpeechToken = 0;
+const EXPIRE_SPEECH_REPEAT = 3;
+const EXPIRE_SILENT_AUDIO_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
 
 function resolveExpireAlertLabel(el) {
   const item = el?.closest?.('.admin-item');
@@ -5900,6 +5905,143 @@ function resolveExpireAlertKey(el, endAt) {
   return String(el?.getAttribute('data-expires-at') ?? '').trim();
 }
 
+function buildExpireAlertPhrase(name) {
+  const label = String(name ?? '').trim() || '有单据';
+  return `${label} 周期已结束`;
+}
+
+function pickExpireSpeechVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices?.() || [];
+  return voices.find((voice) => /^zh(-|_)/i.test(voice.lang))
+    || voices.find((voice) => /chinese|中文/i.test(voice.name))
+    || null;
+}
+
+function speakExpireAlert(phrase) {
+  if (!('speechSynthesis' in window)) return;
+  const text = String(phrase ?? '').trim();
+  if (!text) return;
+  const token = ++expireSpeechToken;
+  try {
+    window.speechSynthesis.cancel();
+  } catch (_) {}
+
+  const speakOnce = (remaining) => {
+    if (token !== expireSpeechToken || remaining <= 0) return;
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'zh-CN';
+      utter.rate = 1;
+      utter.pitch = 1;
+      utter.volume = 1;
+      const voice = pickExpireSpeechVoice();
+      if (voice) utter.voice = voice;
+      utter.onend = () => {
+        if (token !== expireSpeechToken) return;
+        speakOnce(remaining - 1);
+      };
+      utter.onerror = () => {
+        // 出错则停止本轮重复，避免一直重试
+      };
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      // 部分机型在后台会拒绝播报，忽略即可
+    }
+  };
+  speakOnce(EXPIRE_SPEECH_REPEAT);
+}
+
+function showExpireNotification(phrase) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const text = String(phrase ?? '').trim();
+  if (!text) return;
+  try {
+    const notification = new Notification(text, {
+      body: '倒计时已结束，请及时处理。',
+      tag: 'expire-alert',
+      renotify: true,
+      silent: false,
+      lang: 'zh-CN',
+    });
+    notification.onclick = () => {
+      try { window.focus(); } catch (_) {}
+      notification.close();
+    };
+  } catch (_) {
+    // 通知失败时仍依赖语音/弹框
+  }
+}
+
+function announceExpireAlert(phrase) {
+  const text = String(phrase ?? '').trim();
+  if (!text) return;
+  // 新播报会取消上一轮，仅播当前文案 3 次
+  speakExpireAlert(text);
+  // 切后台时页面语音可能被挂起，同步发系统通知兜底（同 tag 会被最后一次覆盖）
+  if (document.hidden) showExpireNotification(text);
+}
+
+function hasActiveCountdownBadges() {
+  return Boolean(document.querySelector('.admin-time-status__value[data-time-status="active"]'));
+}
+
+function stopExpireKeepAlive() {
+  if (!expireKeepAliveAudio) return;
+  try {
+    expireKeepAliveAudio.pause();
+    expireKeepAliveAudio.currentTime = 0;
+  } catch (_) {}
+}
+
+async function startExpireKeepAlive() {
+  if (!expireAlertAudioUnlocked) return;
+  if (!expireKeepAliveAudio) {
+    expireKeepAliveAudio = new Audio(EXPIRE_SILENT_AUDIO_URI);
+    expireKeepAliveAudio.loop = true;
+    expireKeepAliveAudio.preload = 'auto';
+    expireKeepAliveAudio.volume = 0.01;
+  }
+  try {
+    await expireKeepAliveAudio.play();
+  } catch (_) {
+    // 未解锁或被策略拦截时跳过保活
+  }
+}
+
+function syncExpireKeepAlive() {
+  const shouldKeep = expireAlertAudioUnlocked
+    && (currentPage === 'admin' || currentPage === 'observations')
+    && hasActiveCountdownBadges();
+  if (shouldKeep) startExpireKeepAlive();
+  else stopExpireKeepAlive();
+}
+
+function unlockExpireAlertAudio() {
+  if (expireAlertAudioUnlocked) {
+    syncExpireKeepAlive();
+    return;
+  }
+  expireAlertAudioUnlocked = true;
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.getVoices();
+      // 用极短静音 utterance 解锁部分安卓机型的语音引擎
+      const warm = new SpeechSynthesisUtterance(' ');
+      warm.volume = 0;
+      warm.lang = 'zh-CN';
+      window.speechSynthesis.speak(warm);
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  }
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
+  startExpireKeepAlive().finally(() => {
+    syncExpireKeepAlive();
+  });
+}
+
 function closeExpireAlert() {
   const alertEl = document.getElementById('expire-alert');
   if (alertEl) alertEl.hidden = true;
@@ -5913,7 +6055,7 @@ function openExpireAlert({ name }) {
   const descEl = document.getElementById('expire-alert-desc');
   if (!alertEl || !titleEl || !descEl) return;
   const label = String(name ?? '').trim() || '有单据';
-  titleEl.textContent = `${label} 周期已结束`;
+  titleEl.textContent = buildExpireAlertPhrase(label);
   descEl.textContent = '倒计时已结束，请及时处理。';
   expireAlertOpen = true;
   alertEl.hidden = false;
@@ -5930,8 +6072,14 @@ function enqueueExpireAlert({ key, name }) {
   const alertKey = String(key ?? '').trim();
   if (!alertKey || expireAlertShownKeys.has(alertKey)) return;
   expireAlertShownKeys.add(alertKey);
-  expireAlertQueue.push({ name: String(name ?? '').trim() || '有单据' });
-  flushExpireAlertQueue();
+  const label = String(name ?? '').trim() || '有单据';
+  // 多个同时结束：只保留最后一个弹框与播报
+  expireAlertQueue.length = 0;
+  expireAlertQueue.push({ name: label });
+  announceExpireAlert(buildExpireAlertPhrase(label));
+  if (expireAlertOpen) openExpireAlert({ name: label });
+  else flushExpireAlertQueue();
+  syncExpireKeepAlive();
 }
 
 function updateAdminCountdowns() {
@@ -5959,12 +6107,14 @@ function updateAdminCountdowns() {
     }
     container?.classList.toggle('admin-time-status--urgent', isCountdownWithinUrgentWindow(endAt, now));
   });
+  syncExpireKeepAlive();
 }
 
 let adminCountdownTimer = null;
 
 function syncAdminCountdownTimer() {
-  const shouldRun = (currentPage === 'admin' || currentPage === 'observations') && !document.hidden;
+  // 切后台也继续跑，才能在安卓后台触发语音/通知
+  const shouldRun = currentPage === 'admin' || currentPage === 'observations';
   if (shouldRun && !adminCountdownTimer) {
     updateAdminCountdowns();
     adminCountdownTimer = setInterval(updateAdminCountdowns, 1000);
@@ -5972,6 +6122,8 @@ function syncAdminCountdownTimer() {
     clearInterval(adminCountdownTimer);
     adminCountdownTimer = null;
   }
+  if (!shouldRun) stopExpireKeepAlive();
+  else syncExpireKeepAlive();
 }
 
 let currentPage = 'admin';
@@ -7764,6 +7916,18 @@ if (expireAlertOkBtn) {
     e.preventDefault();
     e.stopPropagation();
     closeExpireAlert();
+  });
+}
+
+// 安卓需先有用户手势才能语音播报 / 后台保活
+['pointerdown', 'touchstart', 'click'].forEach((eventName) => {
+  document.addEventListener(eventName, () => {
+    unlockExpireAlertAudio();
+  }, { passive: true, once: false });
+});
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+    pickExpireSpeechVoice();
   });
 }
 
