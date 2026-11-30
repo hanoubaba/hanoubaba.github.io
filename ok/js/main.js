@@ -5875,13 +5875,77 @@ function renderAdminListItems() {
   updateAdminCountdowns();
 }
 
+const expireAlertShownKeys = new Set();
+const expireAlertQueue = [];
+let expireAlertOpen = false;
+
+function resolveExpireAlertLabel(el) {
+  const item = el?.closest?.('.admin-item');
+  const id = String(item?.getAttribute('data-id') ?? '').trim();
+  if (id && Array.isArray(latestAdminRows)) {
+    const row = latestAdminRows.find((entry) => String(entry?.id ?? '').trim() === id);
+    const nameRaw = String(row?.strategyName ?? '').trim();
+    if (nameRaw) return formatStrategyCardTitle(nameRaw);
+  }
+  const title = item?.querySelector('.admin-item__title')?.textContent?.replace(/\s+/g, ' ').trim();
+  if (title) return title;
+  return '有单据';
+}
+
+function resolveExpireAlertKey(el, endAt) {
+  const item = el?.closest?.('.admin-item');
+  const id = String(item?.getAttribute('data-id') ?? '').trim();
+  if (id) return id;
+  if (endAt instanceof Date && !Number.isNaN(endAt.getTime())) return endAt.toISOString();
+  return String(el?.getAttribute('data-expires-at') ?? '').trim();
+}
+
+function closeExpireAlert() {
+  const alertEl = document.getElementById('expire-alert');
+  if (alertEl) alertEl.hidden = true;
+  expireAlertOpen = false;
+  flushExpireAlertQueue();
+}
+
+function openExpireAlert({ name }) {
+  const alertEl = document.getElementById('expire-alert');
+  const titleEl = document.getElementById('expire-alert-title');
+  const descEl = document.getElementById('expire-alert-desc');
+  if (!alertEl || !titleEl || !descEl) return;
+  const label = String(name ?? '').trim() || '有单据';
+  titleEl.textContent = `${label} 周期已结束`;
+  descEl.textContent = '倒计时已结束，请及时处理。';
+  expireAlertOpen = true;
+  alertEl.hidden = false;
+}
+
+function flushExpireAlertQueue() {
+  if (expireAlertOpen) return;
+  const next = expireAlertQueue.shift();
+  if (!next) return;
+  openExpireAlert(next);
+}
+
+function enqueueExpireAlert({ key, name }) {
+  const alertKey = String(key ?? '').trim();
+  if (!alertKey || expireAlertShownKeys.has(alertKey)) return;
+  expireAlertShownKeys.add(alertKey);
+  expireAlertQueue.push({ name: String(name ?? '').trim() || '有单据' });
+  flushExpireAlertQueue();
+}
+
 function updateAdminCountdowns() {
   const now = new Date();
   document.querySelectorAll('.admin-time-status__value[data-time-status="active"]').forEach((el) => {
     const endAt = parseDateValue(el.getAttribute('data-expires-at'));
     const container = el.closest('.admin-time-status');
     if (!endAt || getTimeRangeStatusByEndAt(endAt) === 'ended') {
-      const headRight = el.closest('.admin-item')?.querySelector('.admin-item__head-right');
+      const item = el.closest('.admin-item');
+      const headRight = item?.querySelector('.admin-item__head-right');
+      enqueueExpireAlert({
+        key: resolveExpireAlertKey(el, endAt),
+        name: resolveExpireAlertLabel(el),
+      });
       container?.remove();
       if (headRight && !headRight.childElementCount) headRight.remove();
       return;
@@ -7694,7 +7758,25 @@ if (outcomeStatusPickerSubmit) outcomeStatusPickerSubmit.addEventListener('click
   submitOutcomeStatusFromPicker().catch(() => {});
 });
 
+const expireAlertOkBtn = document.getElementById('expire-alert-ok');
+if (expireAlertOkBtn) {
+  expireAlertOkBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeExpireAlert();
+  });
+}
+
 document.addEventListener('keydown', (e) => {
+  const expireAlert = document.getElementById('expire-alert');
+  if (expireAlert && !expireAlert.hidden) {
+    // 倒计时结束弹框仅允许点击「知道了」关闭，拦截 Esc
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    return;
+  }
   const picker = document.getElementById('status-picker');
   if (e.key === 'Escape' && picker && !picker.hidden) closeOutcomeStatusPicker();
   const obsPicker = document.getElementById('obs-form-picker');

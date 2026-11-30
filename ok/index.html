@@ -246,6 +246,15 @@
     </div>
   </div>
 
+  <div id="expire-alert" class="expire-alert" hidden>
+    <div class="expire-alert__backdrop" aria-hidden="true"></div>
+    <div class="expire-alert__dialog" role="alertdialog" aria-modal="true" aria-labelledby="expire-alert-title" aria-describedby="expire-alert-desc">
+      <h2 id="expire-alert-title" class="expire-alert__title">周期已结束</h2>
+      <p id="expire-alert-desc" class="expire-alert__desc">有单据倒计时已结束，请及时处理。</p>
+      <button id="expire-alert-ok" type="button" class="expire-alert__ok">知道了</button>
+    </div>
+  </div>
+
   <div id="app-toast" class="app-toast" role="status" aria-live="polite" hidden></div>
   </main>
 
