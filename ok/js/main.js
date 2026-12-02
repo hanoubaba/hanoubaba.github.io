@@ -296,39 +296,6 @@ async function setDefaultTimeframe(mode) {
   return changed;
 }
 
-function getChaseTakeProfitR() {
-  return Number(CHASE_TIER_DEFS[0]?.takeProfitR) || 2.5;
-}
-
-function getChaseTierCapitalFactorByRate(rate) {
-  const matched = CHASE_TIER_DEFS.find((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
-  const factor = Number(matched?.capitalFactor);
-  return Number.isFinite(factor) && factor > 0 ? factor : 1;
-}
-
-/** 追模式：固定展示全部档位；本金按 capitalFactor 为 1/2、1/4、1/8、1/16 */
-function getChaseConcessionRates() {
-  return CHASE_TIER_DEFS.map((tier) => {
-    const capitalFactor = Number(tier.capitalFactor);
-    return {
-      rate: Number(tier.rate),
-      display: true,
-      costShare: Number.isFinite(capitalFactor) && capitalFactor > 0 ? capitalFactor : 1,
-      capitalFactor: Number.isFinite(capitalFactor) && capitalFactor > 0 ? capitalFactor : 1,
-    };
-  });
-}
-
-/** 追模式展示：操作本金多的在前 */
-function sortChaseConcessionItemsByCapitalDesc(items) {
-  return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
-    const fa = getChaseTierCapitalFactorByRate(a?.rate);
-    const fb = getChaseTierCapitalFactorByRate(b?.rate);
-    if (Math.abs(fb - fa) > 1e-12) return fb - fa;
-    return Number(b?.rate) - Number(a?.rate);
-  });
-}
-
 let trendTimeframeMode = DEFAULT_TIMEFRAME;
 let assistTimeframeMode = DEFAULT_ASSIST_TIMEFRAME;
 let startTimeUserPicked = false;
@@ -350,19 +317,195 @@ const CONCESSION_RATES_BASIC = [
   { rate: 0, display: true, costShare: 1 / 3 },
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
-/** 追模式固定档位：始终全展示；本金依次减半，按本金从多到少排列 */
+/**
+ * 追模式可选档位（配置菜单多选，落库 chase_tiers）
+ * 展示/资金顺序固定：按定义顺序依次递减一半（1/2、1/4、1/8、1/16）
+ */
 const CHASE_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, takeProfitR: 2.5, capitalFactor: 0.5, label: '+20%' },
-  { id: 'm20', rate: -0.2, takeProfitR: 2.5, capitalFactor: 0.25, label: '-20%' },
-  { id: 'm50', rate: -0.5, takeProfitR: 2.5, capitalFactor: 0.125, label: '-50%' },
-  { id: 'm80', rate: -0.8, takeProfitR: 2.5, capitalFactor: 0.0625, label: '-80%' },
+  { id: 'p20', rate: 0.2, takeProfitR: 2.5, label: '+20%' },
+  { id: 'm20', rate: -0.2, takeProfitR: 2.5, label: '-20%' },
+  { id: 'm50', rate: -0.5, takeProfitR: 2.5, label: '-50%' },
+  { id: 'm80', rate: -0.8, takeProfitR: 2.5, label: '-80%' },
 ];
+const CHASE_TIER_DEFAULT_IDS = CHASE_TIER_DEFS.map((tier) => tier.id);
+const CHASE_TIERS_STORAGE_KEY = 'ok_chase_tiers';
+let chaseTiersColumnAvailable = true;
+let chaseVisibleTierIds = CHASE_TIER_DEFAULT_IDS.slice();
 /** 追模式止盈小：1.5R；止盈大用各档 takeProfitR（当前均为 2.5R） */
 const CHASE_TAKE_PROFIT_SMALL_R = 1.5;
-/** 普通止盈小：盈利 = 3 × 单位本金（即 3R）对应价格 */
+/** 普通止盈小：盈利 = 3 × 档位本金（即 3R）对应价格 */
 const REF_TAKE_PROFIT_R = 3;
 /** 止损复制：相对核心点位与止损点位差值再让出 2% 空间，防止恶意止损 */
 const STOP_LOSS_COPY_CUSHION_RATE = 0.02;
+
+function canonicalizeChaseTierIds(list) {
+  const alias = {
+    p20: 'p20',
+    '+20%': 'p20',
+    '20%': 'p20',
+    large: 'p20',
+    大: 'p20',
+    m20: 'm20',
+    '-20%': 'm20',
+    small: 'm20',
+    小: 'm20',
+    m50: 'm50',
+    '-50%': 'm50',
+    m80: 'm80',
+    '-80%': 'm80',
+  };
+  const picked = new Set();
+  (Array.isArray(list) ? list : []).forEach((item) => {
+    const key = String(item ?? '').trim();
+    const mapped = alias[key];
+    if (mapped) picked.add(mapped);
+  });
+  return CHASE_TIER_DEFS.map((tier) => tier.id).filter((id) => picked.has(id));
+}
+
+function normalizeChaseTierIds(value) {
+  if (Array.isArray(value)) {
+    const ids = canonicalizeChaseTierIds(value);
+    return ids.length ? ids : CHASE_TIER_DEFAULT_IDS.slice();
+  }
+  const raw = String(value ?? '').trim();
+  if (!raw) return CHASE_TIER_DEFAULT_IDS.slice();
+  if (raw === 'small' || raw === '小') return ['m20'];
+  // 旧单选「大」同时包含 -20% 与 +20%
+  if (raw === 'large' || raw === '大') return ['p20', 'm20'];
+  if (raw === 'medium' || raw === '中') return ['m20'];
+  let list = [];
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      list = Array.isArray(parsed) ? parsed : raw.split(/[,|]/);
+    } catch {
+      list = raw.split(/[,|]/);
+    }
+  } else {
+    list = raw.split(/[,|\s]+/);
+  }
+  const ids = canonicalizeChaseTierIds(list);
+  return ids.length ? ids : CHASE_TIER_DEFAULT_IDS.slice();
+}
+
+function getConfiguredChaseTierIds() {
+  return normalizeChaseTierIds(chaseVisibleTierIds);
+}
+
+function serializeChaseTierIds(ids) {
+  return normalizeChaseTierIds(ids).join(',');
+}
+
+function getVisibleChaseTierDefs() {
+  const selected = new Set(getConfiguredChaseTierIds());
+  return CHASE_TIER_DEFS.filter((tier) => selected.has(tier.id));
+}
+
+/** 选中档位按定义顺序，资金依次 1/2、1/4、1/8、1/16… */
+function withChaseCapitalFactors(defs) {
+  return (Array.isArray(defs) ? defs : []).map((tier, index) => {
+    const capitalFactor = 1 / (2 ** (index + 1));
+    return { ...tier, capitalFactor };
+  });
+}
+
+function getChaseTakeProfitR() {
+  return Number(getVisibleChaseTierDefs()[0]?.takeProfitR) || 2.5;
+}
+
+function getChaseTierCapitalFactorByRate(rate) {
+  const matched = withChaseCapitalFactors(getVisibleChaseTierDefs())
+    .find((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
+  const factor = Number(matched?.capitalFactor);
+  return Number.isFinite(factor) && factor > 0 ? factor : 1;
+}
+
+/** 追模式：按配置多选结果展示档位；资金按选中顺序依次减半 */
+function getChaseConcessionRates() {
+  return withChaseCapitalFactors(getVisibleChaseTierDefs()).map((tier) => {
+    const capitalFactor = Number(tier.capitalFactor);
+    return {
+      rate: Number(tier.rate),
+      display: true,
+      costShare: Number.isFinite(capitalFactor) && capitalFactor > 0 ? capitalFactor : 1,
+      capitalFactor: Number.isFinite(capitalFactor) && capitalFactor > 0 ? capitalFactor : 1,
+    };
+  });
+}
+
+/** 追模式展示：操作本金多的在前 */
+function sortChaseConcessionItemsByCapitalDesc(items) {
+  return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
+    const fa = getChaseTierCapitalFactorByRate(a?.rate);
+    const fb = getChaseTierCapitalFactorByRate(b?.rate);
+    if (Math.abs(fb - fa) > 1e-12) return fb - fa;
+    return Number(b?.rate) - Number(a?.rate);
+  });
+}
+
+function persistChaseTierFallback(ids) {
+  try {
+    localStorage.setItem(CHASE_TIERS_STORAGE_KEY, serializeChaseTierIds(ids));
+  } catch {
+    // ignore
+  }
+}
+
+function applyChaseTierLocal(value) {
+  const next = normalizeChaseTierIds(value);
+  const changed = serializeChaseTierIds(next) !== serializeChaseTierIds(chaseVisibleTierIds);
+  chaseVisibleTierIds = next;
+  persistChaseTierFallback(next);
+  syncChaseTierUI();
+  if (typeof currentPage !== 'undefined' && currentPage === 'admin') {
+    renderAdminListItems();
+  }
+  if (typeof isFrontTrendMode === 'function' && isFrontTrendMode() && isChaseMode(getTimeframeMode('trend'))) {
+    autoGenerateIfReady();
+  }
+  return changed;
+}
+
+function loadChaseTier() {
+  try {
+    const stored = localStorage.getItem(CHASE_TIERS_STORAGE_KEY);
+    if (stored) applyChaseTierLocal(stored);
+    else applyChaseTierLocal(CHASE_TIER_DEFAULT_IDS);
+  } catch {
+    applyChaseTierLocal(CHASE_TIER_DEFAULT_IDS);
+  }
+  return getConfiguredChaseTierIds();
+}
+
+function syncChaseTierUI() {
+  const selected = new Set(getConfiguredChaseTierIds());
+  document.querySelectorAll('[data-chase-option]').forEach((btn) => {
+    const id = btn.getAttribute('data-chase-option');
+    const active = selected.has(id);
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+async function toggleChaseTier(tierId) {
+  const id = String(tierId ?? '').trim();
+  if (!CHASE_TIER_DEFS.some((tier) => tier.id === id)) return false;
+  const current = getConfiguredChaseTierIds();
+  const exists = current.includes(id);
+  if (exists && current.length <= 1) {
+    showToast('至少保留一个档位');
+    return false;
+  }
+  const next = exists ? current.filter((item) => item !== id) : current.concat(id);
+  const changed = applyChaseTierLocal(next);
+  try {
+    await saveAppSettings({ chase_tiers: serializeChaseTierIds(next) });
+  } catch {
+    // 本地已更新；后端失败时仍可本机使用
+  }
+  return changed;
+}
 const LEGACY_TIER_COUNTS = new Set([5, 6, 7]);
 const DEFAULT_TIER_COUNT = 3;
 const TRADE_MODE_NORMAL = 'normal';
@@ -717,6 +860,7 @@ function restoreConfigForm() {
   restoreMultiplierInput();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
+  syncChaseTierUI();
 }
 
 function isMissingSettingsColumnError(errorText, columnName) {
@@ -735,6 +879,7 @@ function getAppSettingsSnapshot() {
     kelly_ratio: getMultiplier(),
     default_timeframe: getConfiguredDefaultTimeframe(),
     developer_mode: Boolean(isDeveloperMode),
+    chase_tiers: serializeChaseTierIds(getConfiguredChaseTierIds()),
   };
 }
 
@@ -743,6 +888,7 @@ function buildAppSettingsSelectFields() {
   if (kellyRatioColumnAvailable) fields.push('kelly_ratio');
   if (defaultTimeframeColumnAvailable) fields.push('default_timeframe');
   if (developerModeColumnAvailable) fields.push('developer_mode');
+  if (chaseTiersColumnAvailable) fields.push('chase_tiers');
   return fields.join(',');
 }
 
@@ -758,6 +904,10 @@ function markMissingSettingsColumn(errorText) {
   }
   if (developerModeColumnAvailable && isMissingSettingsColumnError(errorText, 'developer_mode')) {
     developerModeColumnAvailable = false;
+    changed = true;
+  }
+  if (chaseTiersColumnAvailable && isMissingSettingsColumnError(errorText, 'chase_tiers')) {
+    chaseTiersColumnAvailable = false;
     changed = true;
   }
   return changed;
@@ -797,6 +947,11 @@ async function fetchAppSettings() {
   } else {
     loadDeveloperMode();
   }
+  if (chaseTiersColumnAvailable && row?.chase_tiers != null) {
+    applyChaseTierLocal(row.chase_tiers);
+  } else {
+    loadChaseTier();
+  }
   restoreConfigForm();
   return getAdminTierFixedOpenCost();
 }
@@ -830,6 +985,14 @@ async function saveAppSettings(patch = {}) {
     if (developerModeColumnAvailable) payload.developer_mode = enabled;
     else {
       applyDeveloperModeLocal(enabled);
+      localOnlyApplied = true;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'chase_tiers')) {
+    const tiers = serializeChaseTierIds(patch.chase_tiers);
+    if (chaseTiersColumnAvailable) payload.chase_tiers = tiers;
+    else {
+      applyChaseTierLocal(tiers);
       localOnlyApplied = true;
     }
   }
@@ -880,6 +1043,10 @@ async function saveAppSettings(patch = {}) {
         if (developerModeColumnAvailable) retryPatch.developer_mode = payload.developer_mode;
         else applyDeveloperModeLocal(payload.developer_mode);
       }
+      if (payload.chase_tiers != null) {
+        if (chaseTiersColumnAvailable) retryPatch.chase_tiers = payload.chase_tiers;
+        else applyChaseTierLocal(payload.chase_tiers);
+      }
       if (Object.keys(retryPatch).length) await saveAppSettings(retryPatch);
       return getAppSettingsSnapshot();
     }
@@ -895,6 +1062,9 @@ async function saveAppSettings(patch = {}) {
   }
   if (payload.developer_mode != null) {
     applyDeveloperModeLocal(payload.developer_mode);
+  }
+  if (payload.chase_tiers != null) {
+    applyChaseTierLocal(payload.chase_tiers);
   }
   return getAppSettingsSnapshot();
 }
@@ -2415,14 +2585,17 @@ async function enterAuthenticatedApp() {
   loadDeveloperMode();
   loadDefaultTimeframe();
   loadCachedKellyRatioFallback();
+  loadChaseTier();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
   syncUnitCostUI();
+  syncChaseTierUI();
   try {
     await fetchAppSettings();
   } catch {
     cachedUnitCostInput = UNIT_COST_DEFAULT;
     loadCachedKellyRatioFallback();
+    loadChaseTier();
     restoreConfigForm();
   }
   setPage('admin');
@@ -7559,6 +7732,21 @@ function bindMultiplierStep(id, delta) {
 bindMultiplierStep('multiplier-dec', -1);
 bindMultiplierStep('multiplier-inc', 1);
 syncMultiplierUI();
+document.querySelectorAll('[data-chase-option]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const id = btn.getAttribute('data-chase-option');
+    toggleChaseTier(id)
+      .then((changed) => {
+        if (!changed) return;
+        const labels = getConfiguredChaseTierIds()
+          .map((tierId) => CHASE_TIER_DEFS.find((tier) => tier.id === tierId)?.label || tierId)
+          .join('、');
+        showToast(`档位已设为 ${labels}`);
+      })
+      .catch(() => {});
+  });
+});
+syncChaseTierUI();
 const developerModeToggle = document.getElementById('developer-mode-toggle');
 if (developerModeToggle) {
   developerModeToggle.addEventListener('click', () => {

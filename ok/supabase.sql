@@ -629,7 +629,7 @@ check (
 -- default_timeframe：前台时间维度默认（15m/1h/4h/8h/1d）
 -- developer_mode：开发者模式
 -- trend_force：旧版趋势力单选（兼容保留）
--- chase_tiers：旧版趋势力配置（前端已弃用，追模式固定全展示 +20%/-20%/-50%/-80%）
+-- chase_tiers：追模式档位多选（逗号分隔 id：p20/m20/m50/m80）；资金按选中顺序依次 1/2、1/4、1/8、1/16
 -- ------------------------------------------------------------
 
 create table if not exists public.app_settings (
@@ -639,7 +639,7 @@ create table if not exists public.app_settings (
   default_timeframe text not null default '4h',
   developer_mode boolean not null default false,
   trend_force text not null default 'small',
-  chase_tiers text not null default 'm20',
+  chase_tiers text not null default 'p20,m20,m50,m80',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint app_settings_unit_cost_check check (unit_cost in (30, 50, 100)),
@@ -716,7 +716,7 @@ alter table public.app_settings
 alter column trend_force set default 'small';
 
 alter table public.app_settings
-alter column chase_tiers set default 'm20';
+alter column chase_tiers set default 'p20,m20,m50,m80';
 
 alter table public.app_settings
 alter column unit_cost set not null;
@@ -771,7 +771,7 @@ add constraint app_settings_trend_force_check
 check (trend_force in ('small', 'medium', 'large'));
 
 insert into public.app_settings (id, unit_cost, kelly_ratio, default_timeframe, developer_mode, trend_force, chase_tiers)
-values ('default', 100, 1, '4h', false, 'small', 'm20')
+values ('default', 100, 1, '4h', false, 'small', 'p20,m20,m50,m80')
 on conflict (id) do nothing;
 
 drop trigger if exists app_settings_set_updated_at on public.app_settings;
