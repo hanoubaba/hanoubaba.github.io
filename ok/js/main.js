@@ -306,7 +306,7 @@ function getChaseTierCapitalFactorByRate(rate) {
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
-/** 追模式：固定展示全部档位；本金按 capitalFactor 递减一半 */
+/** 追模式：固定展示全部档位；本金按 capitalFactor 为 1/2、1/4、1/8、1/16 */
 function getChaseConcessionRates() {
   return CHASE_TIER_DEFS.map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -352,10 +352,10 @@ const CONCESSION_RATES_BASIC = [
 ];
 /** 追模式固定档位：始终全展示；本金依次减半，按本金从多到少排列 */
 const CHASE_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, takeProfitR: 2.5, capitalFactor: 1, label: '+20%' },
-  { id: 'm20', rate: -0.2, takeProfitR: 2.5, capitalFactor: 0.5, label: '-20%' },
-  { id: 'm50', rate: -0.5, takeProfitR: 2.5, capitalFactor: 0.25, label: '-50%' },
-  { id: 'm80', rate: -0.8, takeProfitR: 2.5, capitalFactor: 0.125, label: '-80%' },
+  { id: 'p20', rate: 0.2, takeProfitR: 2.5, capitalFactor: 0.5, label: '+20%' },
+  { id: 'm20', rate: -0.2, takeProfitR: 2.5, capitalFactor: 0.25, label: '-20%' },
+  { id: 'm50', rate: -0.5, takeProfitR: 2.5, capitalFactor: 0.125, label: '-50%' },
+  { id: 'm80', rate: -0.8, takeProfitR: 2.5, capitalFactor: 0.0625, label: '-80%' },
 ];
 /** 追模式止盈小：1.5R；止盈大用各档 takeProfitR（当前均为 2.5R） */
 const CHASE_TAKE_PROFIT_SMALL_R = 1.5;
@@ -3592,7 +3592,7 @@ function buildConcessionItems(entryPrice, stopLoss, openCostTotal, decimalPlaces
     let tierOpenCost = share != null && share > 0
       ? resolveTierOpenCost(openCostTotal, share, fixedTierOpenCost)
       : null;
-    // 固定每档本金时，再按档位 capitalFactor 缩放（震荡档 0.5）
+    // 固定每档本金时，再按档位 capitalFactor 缩放（1/2、1/4、1/8、1/16）
     if (
       tierOpenCost != null
       && Number.isFinite(Number(fixedTierOpenCost))
