@@ -5051,7 +5051,7 @@ function buildAlarmCopyText(name, endAt) {
   const title = formatStrategyCardTitle(name);
   const time = formatCompactDateTimeLabel(endAt);
   if (!title || !time) return '';
-  return `请加一个${time}点的闹钟，名称为${title} 周期结束。`;
+  return `请加一个${time}点的闹钟，名称为${title} 挂单周期已结束。`;
 }
 
 function formatAdminTimeRange(startAt, endAt) {
