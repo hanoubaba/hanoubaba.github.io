@@ -5390,17 +5390,47 @@ async function submitOutcomeStatusFromPicker() {
   }
 }
 
-function renderAdminStats(stats = {}) {
-  const statsEl = document.getElementById('admin-stats');
-  if (!statsEl) return;
+function renderStatsCards(targetEl, stats = {}, { showOpenRate = true } = {}) {
+  if (!targetEl) return;
   const total = dbNumber(stats.totalCount);
   const winRate = `${Math.round(dbNumber(stats.winRate))}%`;
-  const openRate = `${Math.round(dbNumber(stats.openRate))}%`;
-  statsEl.innerHTML = [
+  const cards = [
     `<div class="admin-stat"><span class="admin-stat__label">数量</span><span class="admin-stat__value">${total}</span></div>`,
     `<div class="admin-stat"><span class="admin-stat__label">胜率</span><span class="admin-stat__value">${winRate}</span></div>`,
-    `<div class="admin-stat"><span class="admin-stat__label">开单率</span><span class="admin-stat__value">${openRate}</span></div>`,
-  ].join('');
+  ];
+  if (showOpenRate) {
+    const openRate = `${Math.round(dbNumber(stats.openRate))}%`;
+    cards.push(`<div class="admin-stat"><span class="admin-stat__label">开单率</span><span class="admin-stat__value">${openRate}</span></div>`);
+  } else {
+    const profit = dbNumber(stats.profitCount);
+    const loss = dbNumber(stats.lossCount);
+    cards.push(`<div class="admin-stat"><span class="admin-stat__label">盈/亏</span><span class="admin-stat__value">${profit}/${loss}</span></div>`);
+  }
+  targetEl.innerHTML = cards.join('');
+}
+
+function renderAdminStats(stats = {}) {
+  renderStatsCards(document.getElementById('admin-stats'), stats, { showOpenRate: true });
+}
+
+async function renderWinratePage() {
+  const hintEl = document.getElementById('winrate-hint');
+  const allEl = document.getElementById('winrate-stats');
+  const recentEl = document.getElementById('winrate-recent-stats');
+  if (hintEl) hintEl.textContent = '加载中…';
+  try {
+    const [allStats, recentStats] = await Promise.all([
+      fetchStrategyStats('all', { ignoreAdminFilters: true }),
+      fetchRecent10Stats(),
+    ]);
+    renderStatsCards(allEl, allStats, { showOpenRate: true });
+    renderStatsCards(recentEl, recentStats, { showOpenRate: false });
+    if (hintEl) hintEl.textContent = '';
+  } catch (err) {
+    if (allEl) allEl.innerHTML = '';
+    if (recentEl) recentEl.innerHTML = '';
+    if (hintEl) hintEl.textContent = String(err?.message || '统计加载失败').slice(0, 80);
+  }
 }
 
 async function renderAdminList() {
@@ -5785,9 +5815,27 @@ function buildAdminListItemHtml(row) {
       : [
         '<div class="admin-item__sub">',
         `<span class="admin-item__time-range"${timeRange ? ' aria-label="时间范围"' : ' aria-hidden="true"'}>${timeRange || ''}</span>`,
+        '<div class="admin-item__sub-actions">',
+        (rawId && !isAdminSelectionMode)
+          ? (() => {
+            const outcomeInfo = getOutcomeStatusInfo(row?.outcomeStatus);
+            const outcomeStatus = normalizeOutcomeStatus(row?.outcomeStatus);
+            return [
+              '<button type="button"',
+              ` class="admin-outcome-btn admin-outcome-btn--${outcomeInfo.type}"`,
+              ` data-admin-outcome data-id="${id}"`,
+              ` data-outcome-status="${escapeHtml(outcomeStatus)}"`,
+              ` aria-label="设置盈利状态（当前${outcomeInfo.label}）"`,
+              '>',
+              escapeHtml(outcomeInfo.label),
+              '</button>',
+            ].join('');
+          })()
+          : '',
         canShowEdit
           ? `<button type="button" class="admin-edit-btn" data-admin-edit data-id="${escapeHtml(editTargetId)}" aria-label="修改 ${titleLabel}">修改</button>`
           : '',
+        '</div>',
         '</div>',
       ].join(''),
     '</div>',
@@ -6973,6 +7021,7 @@ function setPage(mode, options = {}) {
   const front = document.getElementById('front-page');
   const admin = document.getElementById('admin-page');
   const stats = document.getElementById('stats-page');
+  const winrate = document.getElementById('winrate-page');
   const methodology = document.getElementById('methodology-page');
   const playbook = document.getElementById('playbook-page');
   const cases = document.getElementById('cases-page');
@@ -6980,11 +7029,12 @@ function setPage(mode, options = {}) {
   const btnFront = document.getElementById('btn-tab-front');
   const btnAdmin = document.getElementById('btn-tab-admin');
   const btnStats = document.getElementById('btn-tab-stats');
+  const btnWinrate = document.getElementById('btn-tab-winrate');
   const btnMethodology = document.getElementById('btn-tab-methodology');
   const btnPlaybook = document.getElementById('btn-tab-playbook');
   const btnCases = document.getElementById('btn-tab-cases');
   const btnObservations = document.getElementById('btn-tab-observations');
-  if (!front || !admin || !stats || !methodology || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnMethodology || !btnPlaybook || !btnCases || !btnObservations) return;
+  if (!front || !admin || !stats || !winrate || !methodology || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnPlaybook || !btnCases || !btnObservations) return;
 
   // 兼容旧入口：trend / assist 都归入前台
   let requestedMode = mode;
@@ -6994,12 +7044,13 @@ function setPage(mode, options = {}) {
     requestedFrontMode = FRONT_MODE_TREND;
   }
 
-  const allowedPages = ['admin', 'stats', 'methodology', 'playbook', 'cases', 'observations', 'front'];
+  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'playbook', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
   const wasEditing = Boolean(editingStrategyId);
   const toAdmin = normalizedMode === 'admin';
   const toStats = normalizedMode === 'stats';
+  const toWinrate = normalizedMode === 'winrate';
   const toMethodology = normalizedMode === 'methodology';
   const toPlaybook = normalizedMode === 'playbook';
   const toCases = normalizedMode === 'cases';
@@ -7012,6 +7063,7 @@ function setPage(mode, options = {}) {
   front.hidden = !toFront;
   admin.hidden = !toAdmin;
   stats.hidden = !toStats;
+  winrate.hidden = !toWinrate;
   methodology.hidden = !toMethodology;
   playbook.hidden = !toPlaybook;
   cases.hidden = !toCases;
@@ -7023,6 +7075,7 @@ function setPage(mode, options = {}) {
   btnAdmin.setAttribute('aria-selected', toAdmin ? 'true' : 'false');
   btnStats.classList.toggle('is-active', toStats);
   btnStats.setAttribute('aria-selected', toStats ? 'true' : 'false');
+  btnWinrate.classList.toggle('is-active', toWinrate);
   btnPlaybook.classList.toggle('is-active', toPlaybook);
   btnPlaybook.setAttribute('aria-selected', toPlaybook ? 'true' : 'false');
   btnMethodology.classList.toggle('is-active', toMethodology);
@@ -7031,7 +7084,7 @@ function setPage(mode, options = {}) {
 
   const moreToggle = document.getElementById('admin-more-toggle');
   if (moreToggle) {
-    moreToggle.classList.toggle('is-active', toObservations || toMethodology || toPlaybook || toCases);
+    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toPlaybook || toCases);
   }
   closeAdminMoreMenu();
 
@@ -7059,6 +7112,12 @@ function setPage(mode, options = {}) {
     resetAssistPage();
     resetAdminPageState();
     renderConfigPage().catch(() => {});
+  } else if (toWinrate) {
+    pendingAdminFocusId = '';
+    resetFrontPage();
+    resetAssistPage();
+    resetAdminPageState();
+    renderWinratePage().catch(() => {});
   } else if (toMethodology) {
     pendingAdminFocusId = '';
     resetFrontPage();
@@ -7382,6 +7441,8 @@ document.querySelectorAll('[data-default-timeframe]').forEach((btn) => {
       .catch(() => {});
   });
 });
+const btnTabWinrate = document.getElementById('btn-tab-winrate');
+if (btnTabWinrate) btnTabWinrate.addEventListener('click', () => setPage('winrate'));
 const btnTabMethodology = document.getElementById('btn-tab-methodology');
 if (btnTabMethodology) btnTabMethodology.addEventListener('click', () => setPage('methodology'));
 const btnTabPlaybook = document.getElementById('btn-tab-playbook');
@@ -7642,12 +7703,15 @@ if (adminListEl) {
       return;
     }
 
-    const outcomeStatusActionBtn = target.closest('.admin-outcome-status--actionable');
-    if (outcomeStatusActionBtn) {
-      const id = String(outcomeStatusActionBtn.getAttribute('data-id') ?? '').trim();
+    const outcomeBtn = target.closest('[data-admin-outcome]');
+    if (outcomeBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = String(outcomeBtn.getAttribute('data-id') ?? '').trim();
+      if (!id || isAdminSelectionMode || isDeletingStrategies) return;
       openOutcomeStatusPicker(
         id,
-        outcomeStatusActionBtn.getAttribute('data-outcome-status'),
+        outcomeBtn.getAttribute('data-outcome-status'),
       );
     }
   });

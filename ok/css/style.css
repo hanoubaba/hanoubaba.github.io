@@ -411,6 +411,7 @@ body.login-mode {
 #front-page[hidden],
 #admin-page[hidden],
 #stats-page[hidden],
+#winrate-page[hidden],
 #methodology-page[hidden],
 #playbook-page[hidden],
 #cases-page[hidden],
@@ -1492,9 +1493,17 @@ button.admin-time-status__tag:focus-visible {
   border-radius: 6px;
 }
 
-.admin-edit-btn {
+.admin-item__sub-actions {
   flex: none;
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-outcome-btn,
+.admin-edit-btn {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1516,10 +1525,34 @@ button.admin-time-status__tag:focus-visible {
   -webkit-tap-highlight-color: transparent;
 }
 
+.admin-outcome-btn--profit {
+  background: var(--long-soft);
+  color: var(--long);
+}
+
+.admin-outcome-btn--loss {
+  background: var(--short-soft);
+  color: var(--short);
+  border-color: #fecaca;
+}
+
+.admin-outcome-btn--not-filled {
+  background: #f8fafc;
+  color: #64748b;
+  border-color: #e2e8f0;
+}
+
+.admin-outcome-btn--pending {
+  background: var(--surface-tint);
+  color: var(--primary-strong);
+}
+
+.admin-outcome-btn:active,
 .admin-edit-btn:active {
   transform: translateY(1px);
 }
 
+.admin-outcome-btn:focus-visible,
 .admin-edit-btn:focus-visible {
   outline: 2px solid rgba(34, 197, 94, 0.55);
   outline-offset: 2px;
@@ -3529,7 +3562,7 @@ button.admin-time-status__tag:focus-visible {
     flex-shrink: 0;
   }
 
-  .panel:not(.admin-page):not(.stats-page):not(.methodology-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
+  .panel:not(.admin-page):not(.stats-page):not(.winrate-page):not(.methodology-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
     flex-shrink: 0;
   }
 
@@ -4489,6 +4522,7 @@ button.admin-time-status__tag:focus-visible {
 
 @media (max-width: 480px) {
   .stats-page,
+  .winrate-page,
   .methodology-page {
     flex: 1;
     min-height: 0;
