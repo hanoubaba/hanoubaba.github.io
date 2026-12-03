@@ -1667,13 +1667,6 @@ function coerceSupportedViewMode(value) {
     : STRATEGY_VIEW_MODE_TREND;
 }
 
-function getAdminModeChipClass(mode) {
-  if (mode === STRATEGY_VIEW_MODE_TIER_ASSIST) return 'tier_assist';
-  if (mode === STRATEGY_VIEW_MODE_COUNTER) return 'counter';
-  if (mode === 'assist') return 'assist';
-  return 'trend';
-}
-
 function isStandaloneTierAssistRow(row) {
   return getAdminStrategyTypeInfo(row).type === 'tier_assist';
 }
@@ -1748,7 +1741,6 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
       : item
   ));
   renderAdminListItems();
-  renderAdminActiveNames();
   let ok = true;
   try {
     const patch = { viewMode: nextMode };
@@ -1768,7 +1760,6 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
   } finally {
     updatingAdminViewModeIds.delete(id);
     renderAdminListItems();
-    renderAdminActiveNames();
   }
   return ok;
 }
@@ -4690,11 +4681,6 @@ function getLocalDayRange(date = new Date()) {
 function buildStrategiesQuery(filterValue = 'all') {
   const filter = normalizeAdminTimeFilter(filterValue);
   const params = ['select=*', 'order=created_at.desc'];
-  const nameSearch = normalizeAdminNameSearch(adminNameSearch);
-
-  if (nameSearch) {
-    params.push(`strategy_name=ilike.${encodeURIComponent(`*${nameSearch}*`)}`);
-  }
   if (filter === 'active') {
     // 进行中：星标 + 时间范围内，展示层过滤（此处拉全量）
   } else if (filter === 'dueToday') {
@@ -4739,7 +4725,7 @@ function buildStrategyStatsPayload(filterValue = 'all', options = {}) {
   const { ignoreAdminFilters = false } = options;
   const timeFilter = normalizeAdminTimeFilter(filterValue);
   const payload = {
-    p_name_search: ignoreAdminFilters ? null : normalizeAdminNameSearch(adminNameSearch) || null,
+    p_name_search: null,
     p_timeframe: null,
     p_outcome_status: null,
     p_time_filter: timeFilter,
@@ -4991,25 +4977,6 @@ const ADMIN_TIME_FILTER_LABELS = {
 const DEFAULT_ADMIN_TIME_FILTER = 'active';
 
 let adminTimeFilter = DEFAULT_ADMIN_TIME_FILTER;
-let adminNameSearch = '';
-let adminNameFilter = '';
-let adminSortByExpiresAsc = false;
-function getAdminNameFilterKey(name) {
-  const raw = String(name ?? '').trim();
-  if (!raw) return '';
-  return raw.toLowerCase();
-}
-
-function getAdminRowNameFilterKey(row) {
-  const raw = String(row?.strategyName ?? '').trim();
-  if (!raw) return '';
-  return formatStrategyCardTitle(raw).toLowerCase();
-}
-
-function rowMatchesAdminNameFilter(row) {
-  if (!adminNameFilter) return true;
-  return getAdminRowNameFilterKey(row) === adminNameFilter;
-}
 
 /** 筛选后补回关联的趋势辅助（随原订单一起显示） */
 function includeLinkedTierAssists(filteredRows, poolRows) {
@@ -5089,44 +5056,12 @@ function filterRowsByAdminTimeFilter(rows) {
 
 function getFilteredAdminRows(rows = latestAdminRows) {
   const allVisible = getAdminVisibleRows(rows);
-  let filtered = filterRowsByAdminTimeFilter(allVisible);
-  if (adminNameFilter) {
-    filtered = filtered.filter(rowMatchesAdminNameFilter);
-  }
+  const filtered = filterRowsByAdminTimeFilter(allVisible);
   return includeLinkedTierAssists(filtered, allVisible);
 }
 
-function compareAdminRowsByExpiresAsc(a, b) {
-  const aEnd = getStrategyEndAt(a);
-  const bEnd = getStrategyEndAt(b);
-  const aTs = aEnd?.getTime();
-  const bTs = bEnd?.getTime();
-  if (aTs == null && bTs == null) return 0;
-  if (aTs == null) return 1;
-  if (bTs == null) return -1;
-  return aTs - bTs;
-}
-
 function getDisplayAdminRows(rows = latestAdminRows) {
-  const filtered = getFilteredAdminRows(rows);
-  const ordered = adminSortByExpiresAsc
-    ? filtered.slice().sort(compareAdminRowsByExpiresAsc)
-    : filtered.slice();
-  return arrangeLinkedTierAssistRows(ordered);
-}
-
-function toggleAdminNameFilter(name) {
-  const key = getAdminNameFilterKey(name);
-  if (!key) return;
-  adminNameFilter = adminNameFilter === key ? '' : key;
-  renderAdminListItems();
-  renderAdminActiveNames();
-}
-
-function toggleAdminSortByExpires() {
-  adminSortByExpiresAsc = !adminSortByExpiresAsc;
-  renderAdminListItems();
-  renderAdminActiveNames();
+  return arrangeLinkedTierAssistRows(getFilteredAdminRows(rows));
 }
 
 function normalizeAdminFilter(value, labels, fallback = 'all') {
@@ -5135,10 +5070,6 @@ function normalizeAdminFilter(value, labels, fallback = 'all') {
 
 function normalizeAdminTimeFilter(value) {
   return normalizeAdminFilter(value, ADMIN_TIME_FILTER_LABELS, DEFAULT_ADMIN_TIME_FILTER);
-}
-
-function normalizeAdminNameSearch(value) {
-  return String(value ?? '').trim().replace(/\s+/g, ' ');
 }
 
 function renderAdminFilterTabs() {
@@ -5154,65 +5085,8 @@ function renderAdminTabGroup(tabsEl, labels, activeValue, dataAttr) {
   }).join('');
 }
 
-function compareAdminNamesByFirstLetter(a, b) {
-  return String(a ?? '').localeCompare(String(b ?? ''), 'zh-CN', {
-    numeric: true,
-    sensitivity: 'base',
-  });
-}
-
-function collectAdminNameCounts(rows) {
-  const list = filterRowsByAdminTimeFilter(getAdminVisibleRows(rows));
-  const counts = new Map();
-  for (const row of list) {
-    const raw = String(row?.strategyName ?? '').trim();
-    if (!raw) continue;
-    const display = formatStrategyCardTitle(raw);
-    const key = display.toLowerCase();
-    if (!counts.has(key)) {
-      counts.set(key, {
-        name: display,
-        count: 0,
-        mode: getAdminDisplayViewMode(row),
-      });
-    }
-    counts.get(key).count += 1;
-    counts.get(key).mode = getAdminDisplayViewMode(row);
-  }
-  return Array.from(counts.values()).sort((a, b) => compareAdminNamesByFirstLetter(a.name, b.name));
-}
-
-function renderAdminActiveNames(rows = latestAdminRows) {
-  const el = document.getElementById('admin-active-names');
-  if (!el) return;
-  const nameCounts = collectAdminNameCounts(rows);
-  const uniqueTotal = nameCounts.length;
-  el.hidden = false;
-  const sortHtml = [
-    `<button type="button" class="admin-active-names__sort${adminSortByExpiresAsc ? ' is-active' : ''}" data-admin-sort-expires aria-pressed="${adminSortByExpiresAsc ? 'true' : 'false'}" aria-label="按截止时间由近到远排序，${uniqueTotal} 个名称">`,
-    `排序 ${uniqueTotal}`,
-    '</button>',
-  ].join('');
-  const activeKey = adminNameFilter;
-  const namesHtml = nameCounts.map(({ name, count, mode }) => {
-    const chipClass = getAdminModeChipClass(mode);
-    const isActive = activeKey && getAdminNameFilterKey(name) === activeKey;
-    const countHtml = count > 1
-      ? `<span class="admin-active-names__count">${count}</span>`
-      : '';
-    return [
-      `<button type="button" class="admin-active-names__item admin-active-names__item--${chipClass}${isActive ? ' is-active' : ''}" data-admin-name-filter="${escapeHtml(name)}" aria-pressed="${isActive ? 'true' : 'false'}">`,
-      escapeHtml(name),
-      countHtml,
-      '</button>',
-    ].join('');
-  }).join('');
-  el.innerHTML = `${sortHtml}${namesHtml}`;
-}
-
 function renderAdminControls() {
   renderAdminFilterTabs();
-  renderAdminActiveNames();
 }
 
 function scrollAdminItemIntoView(rawId) {
@@ -5254,9 +5128,6 @@ function resetAdminPageState() {
   closeOutcomeStatusPicker();
   clearAdminCopyCurrent();
   adminTimeFilter = DEFAULT_ADMIN_TIME_FILTER;
-  adminNameSearch = '';
-  adminNameFilter = '';
-  adminSortByExpiresAsc = false;
   isAdminSelectionMode = false;
   selectedStrategyIds.clear();
   visibleAdminStrategyIds = [];
@@ -5536,12 +5407,6 @@ async function renderAdminList() {
   const listEl = document.getElementById('admin-list');
   if (!listEl) return;
   renderAdminFilterTabs();
-  // 切换筛选时先隐藏名称栏，避免沿用上一筛选项的旧 name 闪现
-  const namesEl = document.getElementById('admin-active-names');
-  if (namesEl) {
-    namesEl.hidden = true;
-    namesEl.innerHTML = '';
-  }
   let rows = [];
   try {
     // 进行中 / 今日到期在展示层过滤，拉取全量以便关联趋势辅助能找到
@@ -5555,12 +5420,10 @@ async function renderAdminList() {
     latestAdminRows = [];
     updatingAdminViewModeIds.clear();
     listEl.innerHTML = `<div class="admin-sync-error">${escapeHtml(String(err?.message || '同步失败'))}</div>`;
-    renderAdminActiveNames([]);
     updateAdminSelectionControls();
     return;
   }
   latestAdminRows = rows;
-  renderAdminActiveNames(rows);
   renderAdminListItems();
 }
 
@@ -5938,9 +5801,7 @@ function renderAdminListItems() {
   const rows = getDisplayAdminRows(latestAdminRows);
   syncAdminSelectionWithRows(rows);
   if (!rows.length) {
-    listEl.innerHTML = latestAdminRows.length && adminNameFilter
-      ? '<div class="admin-list-empty">无匹配策略</div>'
-      : '';
+    listEl.innerHTML = '';
     updateAdminSelectionControls();
     return;
   }
@@ -7666,8 +7527,6 @@ if (adminFilterTabsEl) {
     const nextFilter = normalizeAdminTimeFilter(target.getAttribute('data-admin-time-filter'));
     if (adminTimeFilter === nextFilter) return;
     adminTimeFilter = nextFilter;
-    adminNameFilter = '';
-    adminSortByExpiresAsc = false;
     renderAdminList().catch(() => {});
   });
 }
@@ -7681,23 +7540,6 @@ if (obsFilterTabsEl) {
     if (obsTimeFilter === nextFilter) return;
     obsTimeFilter = nextFilter;
     renderObservationsPage().catch(() => {});
-  });
-}
-
-const adminActiveNamesEl = document.getElementById('admin-active-names');
-if (adminActiveNamesEl) {
-  adminActiveNamesEl.addEventListener('click', (e) => {
-    const target = e.target instanceof HTMLElement ? e.target : null;
-    if (!target) return;
-    if (target.closest('[data-admin-sort-expires]')) {
-      toggleAdminSortByExpires();
-      return;
-    }
-    const nameTarget = target.closest('[data-admin-name-filter]');
-    if (!nameTarget) return;
-    const name = nameTarget.getAttribute('data-admin-name-filter');
-    if (!name) return;
-    toggleAdminNameFilter(name);
   });
 }
 
