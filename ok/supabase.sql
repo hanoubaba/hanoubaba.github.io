@@ -629,7 +629,7 @@ check (
 -- default_timeframe：前台时间维度默认（15m/1h/4h/8h/1d）
 -- developer_mode：开发者模式
 -- trend_force：旧版趋势力单选（兼容保留）
--- chase_tiers：追模式档位多选（逗号分隔 id：p20/m20/m50/m80）；资金按选中顺序依次 1/2、1/4、1/8、1/16
+-- chase_tiers：旧版追模式档位配置（前端已弃用；现按做多/做空固定档位）
 -- ------------------------------------------------------------
 
 create table if not exists public.app_settings (

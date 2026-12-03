@@ -318,91 +318,52 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式可选档位（配置菜单多选，落库 chase_tiers）
- * 展示/资金顺序固定：按定义顺序依次递减一半（1/2、1/4、1/8、1/16）
+ * 追模式做空档位（默认 4 档）：+20% / -20% / -50% / -80%
+ * 资金按定义顺序依次递减一半（1/2、1/4、1/8、1/16）
  */
-const CHASE_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, takeProfitR: 2.5, label: '+20%' },
-  { id: 'm20', rate: -0.2, takeProfitR: 2.5, label: '-20%' },
-  { id: 'm50', rate: -0.5, takeProfitR: 2.5, label: '-50%' },
-  { id: 'm80', rate: -0.8, takeProfitR: 2.5, label: '-80%' },
+const CHASE_SHORT_TIER_DEFS = [
+  { id: 'p20', rate: 0.2, label: '+20%' },
+  { id: 'm20', rate: -0.2, label: '-20%' },
+  { id: 'm50', rate: -0.5, label: '-50%' },
+  { id: 'm80', rate: -0.8, label: '-80%' },
 ];
-const CHASE_TIER_DEFAULT_IDS = CHASE_TIER_DEFS.map((tier) => tier.id);
-const CHASE_TIERS_STORAGE_KEY = 'ok_chase_tiers';
-let chaseTiersColumnAvailable = true;
-let chaseVisibleTierIds = CHASE_TIER_DEFAULT_IDS.slice();
-/** 追模式止盈小：1.5R；止盈大用各档 takeProfitR（当前均为 2.5R） */
-const CHASE_TAKE_PROFIT_SMALL_R = 1.5;
+/**
+ * 追模式做多档位：80% / 50% / 20% / -20%
+ * 资金按定义顺序依次递减一半（1/2、1/4、1/8、1/16）
+ */
+const CHASE_LONG_TIER_DEFS = [
+  { id: 'p80', rate: 0.8, label: '80%' },
+  { id: 'p50', rate: 0.5, label: '50%' },
+  { id: 'p20', rate: 0.2, label: '20%' },
+  { id: 'm20', rate: -0.2, label: '-20%' },
+];
+/** 做空：止盈小 1.5R，止盈大 2.5R */
+const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
+const CHASE_SHORT_TAKE_PROFIT_LARGE_R = 2.5;
+/** 做多：止盈小 2.5R，止盈大 4.5R */
+const CHASE_LONG_TAKE_PROFIT_SMALL_R = 2.5;
+const CHASE_LONG_TAKE_PROFIT_LARGE_R = 4.5;
 /** 普通止盈小：盈利 = 3 × 档位本金（即 3R）对应价格 */
 const REF_TAKE_PROFIT_R = 3;
 /** 止损复制：相对核心点位与止损点位差值再让出 2% 空间，防止恶意止损 */
 const STOP_LOSS_COPY_CUSHION_RATE = 0.02;
 
-function canonicalizeChaseTierIds(list) {
-  const alias = {
-    p20: 'p20',
-    '+20%': 'p20',
-    '20%': 'p20',
-    large: 'p20',
-    大: 'p20',
-    m20: 'm20',
-    '-20%': 'm20',
-    small: 'm20',
-    小: 'm20',
-    m50: 'm50',
-    '-50%': 'm50',
-    m80: 'm80',
-    '-80%': 'm80',
-  };
-  const picked = new Set();
-  (Array.isArray(list) ? list : []).forEach((item) => {
-    const key = String(item ?? '').trim();
-    const mapped = alias[key];
-    if (mapped) picked.add(mapped);
-  });
-  return CHASE_TIER_DEFS.map((tier) => tier.id).filter((id) => picked.has(id));
-}
-
-function normalizeChaseTierIds(value) {
-  if (Array.isArray(value)) {
-    const ids = canonicalizeChaseTierIds(value);
-    return ids.length ? ids : CHASE_TIER_DEFAULT_IDS.slice();
+function resolveChaseSide(sideOrRow) {
+  if (sideOrRow === 'short' || sideOrRow === 'long') return sideOrRow;
+  if (typeof getTrendPositionSide === 'function') {
+    return getTrendPositionSide(sideOrRow) === 'short' ? 'short' : 'long';
   }
-  const raw = String(value ?? '').trim();
-  if (!raw) return CHASE_TIER_DEFAULT_IDS.slice();
-  if (raw === 'small' || raw === '小') return ['m20'];
-  // 旧单选「大」同时包含 -20% 与 +20%
-  if (raw === 'large' || raw === '大') return ['p20', 'm20'];
-  if (raw === 'medium' || raw === '中') return ['m20'];
-  let list = [];
-  if (raw.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(raw);
-      list = Array.isArray(parsed) ? parsed : raw.split(/[,|]/);
-    } catch {
-      list = raw.split(/[,|]/);
-    }
-  } else {
-    list = raw.split(/[,|\s]+/);
-  }
-  const ids = canonicalizeChaseTierIds(list);
-  return ids.length ? ids : CHASE_TIER_DEFAULT_IDS.slice();
+  const side = String(sideOrRow?.positionSide ?? '').trim();
+  return side === 'short' ? 'short' : 'long';
 }
 
-function getConfiguredChaseTierIds() {
-  return normalizeChaseTierIds(chaseVisibleTierIds);
+function getChaseTierDefsBySide(sideOrRow) {
+  return resolveChaseSide(sideOrRow) === 'short'
+    ? CHASE_SHORT_TIER_DEFS
+    : CHASE_LONG_TIER_DEFS;
 }
 
-function serializeChaseTierIds(ids) {
-  return normalizeChaseTierIds(ids).join(',');
-}
-
-function getVisibleChaseTierDefs() {
-  const selected = new Set(getConfiguredChaseTierIds());
-  return CHASE_TIER_DEFS.filter((tier) => selected.has(tier.id));
-}
-
-/** 选中档位按定义顺序，资金依次 1/2、1/4、1/8、1/16… */
+/** 档位按定义顺序，资金依次 1/2、1/4、1/8、1/16… */
 function withChaseCapitalFactors(defs) {
   return (Array.isArray(defs) ? defs : []).map((tier, index) => {
     const capitalFactor = 1 / (2 ** (index + 1));
@@ -410,20 +371,40 @@ function withChaseCapitalFactors(defs) {
   });
 }
 
-function getChaseTakeProfitR() {
-  return Number(getVisibleChaseTierDefs()[0]?.takeProfitR) || 2.5;
+function getChaseTakeProfitSmallR(sideOrRow) {
+  return resolveChaseSide(sideOrRow) === 'short'
+    ? CHASE_SHORT_TAKE_PROFIT_SMALL_R
+    : CHASE_LONG_TAKE_PROFIT_SMALL_R;
 }
 
-function getChaseTierCapitalFactorByRate(rate) {
-  const matched = withChaseCapitalFactors(getVisibleChaseTierDefs())
+function getChaseTakeProfitLargeR(sideOrRow) {
+  return resolveChaseSide(sideOrRow) === 'short'
+    ? CHASE_SHORT_TAKE_PROFIT_LARGE_R
+    : CHASE_LONG_TAKE_PROFIT_LARGE_R;
+}
+
+/** @deprecated 兼容旧调用：默认取做空止盈大；新代码请用 getChaseTakeProfitLargeR(side) */
+function getChaseTakeProfitR(sideOrRow = 'short') {
+  return getChaseTakeProfitLargeR(sideOrRow);
+}
+
+function getChaseTierCapitalFactorByRate(rate, sideOrRow = null) {
+  const matched = withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow))
     .find((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
   const factor = Number(matched?.capitalFactor);
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
-/** 追模式：按配置多选结果展示档位；资金按选中顺序依次减半 */
-function getChaseConcessionRates() {
-  return withChaseCapitalFactors(getVisibleChaseTierDefs()).map((tier) => {
+/** 档位在做多/做空定义中的序号；用于保持 1/2 → 1/4 → 1/8 → 1/16 顺序 */
+function getChaseTierOrderIndex(rate, sideOrRow = null) {
+  const defs = getChaseTierDefsBySide(sideOrRow);
+  const idx = defs.findIndex((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
+  return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
+}
+
+/** 追模式：做多 / 做空各自固定档位；资金按档位顺序依次减半 */
+function getChaseConcessionRates(sideOrRow = null) {
+  return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
     return {
       rate: Number(tier.rate),
@@ -434,78 +415,16 @@ function getChaseConcessionRates() {
   });
 }
 
-/** 追模式展示：操作本金多的在前 */
-function sortChaseConcessionItemsByCapitalDesc(items) {
+/** 追模式展示：按定义顺序（本金 1/2 在前，1/8、1/16 在后） */
+function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
-    const fa = getChaseTierCapitalFactorByRate(a?.rate);
-    const fb = getChaseTierCapitalFactorByRate(b?.rate);
-    if (Math.abs(fb - fa) > 1e-12) return fb - fa;
+    const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
+    const ib = getChaseTierOrderIndex(b?.rate, sideOrRow);
+    if (ia !== ib) return ia - ib;
     return Number(b?.rate) - Number(a?.rate);
   });
 }
 
-function persistChaseTierFallback(ids) {
-  try {
-    localStorage.setItem(CHASE_TIERS_STORAGE_KEY, serializeChaseTierIds(ids));
-  } catch {
-    // ignore
-  }
-}
-
-function applyChaseTierLocal(value) {
-  const next = normalizeChaseTierIds(value);
-  const changed = serializeChaseTierIds(next) !== serializeChaseTierIds(chaseVisibleTierIds);
-  chaseVisibleTierIds = next;
-  persistChaseTierFallback(next);
-  syncChaseTierUI();
-  if (typeof currentPage !== 'undefined' && currentPage === 'admin') {
-    renderAdminListItems();
-  }
-  if (typeof isFrontTrendMode === 'function' && isFrontTrendMode() && isChaseMode(getTimeframeMode('trend'))) {
-    autoGenerateIfReady();
-  }
-  return changed;
-}
-
-function loadChaseTier() {
-  try {
-    const stored = localStorage.getItem(CHASE_TIERS_STORAGE_KEY);
-    if (stored) applyChaseTierLocal(stored);
-    else applyChaseTierLocal(CHASE_TIER_DEFAULT_IDS);
-  } catch {
-    applyChaseTierLocal(CHASE_TIER_DEFAULT_IDS);
-  }
-  return getConfiguredChaseTierIds();
-}
-
-function syncChaseTierUI() {
-  const selected = new Set(getConfiguredChaseTierIds());
-  document.querySelectorAll('[data-chase-option]').forEach((btn) => {
-    const id = btn.getAttribute('data-chase-option');
-    const active = selected.has(id);
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
-}
-
-async function toggleChaseTier(tierId) {
-  const id = String(tierId ?? '').trim();
-  if (!CHASE_TIER_DEFS.some((tier) => tier.id === id)) return false;
-  const current = getConfiguredChaseTierIds();
-  const exists = current.includes(id);
-  if (exists && current.length <= 1) {
-    showToast('至少保留一个档位');
-    return false;
-  }
-  const next = exists ? current.filter((item) => item !== id) : current.concat(id);
-  const changed = applyChaseTierLocal(next);
-  try {
-    await saveAppSettings({ chase_tiers: serializeChaseTierIds(next) });
-  } catch {
-    // 本地已更新；后端失败时仍可本机使用
-  }
-  return changed;
-}
 const LEGACY_TIER_COUNTS = new Set([5, 6, 7]);
 const DEFAULT_TIER_COUNT = 3;
 const TRADE_MODE_NORMAL = 'normal';
@@ -860,7 +779,6 @@ function restoreConfigForm() {
   restoreMultiplierInput();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
-  syncChaseTierUI();
 }
 
 function isMissingSettingsColumnError(errorText, columnName) {
@@ -879,7 +797,6 @@ function getAppSettingsSnapshot() {
     kelly_ratio: getMultiplier(),
     default_timeframe: getConfiguredDefaultTimeframe(),
     developer_mode: Boolean(isDeveloperMode),
-    chase_tiers: serializeChaseTierIds(getConfiguredChaseTierIds()),
   };
 }
 
@@ -888,7 +805,6 @@ function buildAppSettingsSelectFields() {
   if (kellyRatioColumnAvailable) fields.push('kelly_ratio');
   if (defaultTimeframeColumnAvailable) fields.push('default_timeframe');
   if (developerModeColumnAvailable) fields.push('developer_mode');
-  if (chaseTiersColumnAvailable) fields.push('chase_tiers');
   return fields.join(',');
 }
 
@@ -904,10 +820,6 @@ function markMissingSettingsColumn(errorText) {
   }
   if (developerModeColumnAvailable && isMissingSettingsColumnError(errorText, 'developer_mode')) {
     developerModeColumnAvailable = false;
-    changed = true;
-  }
-  if (chaseTiersColumnAvailable && isMissingSettingsColumnError(errorText, 'chase_tiers')) {
-    chaseTiersColumnAvailable = false;
     changed = true;
   }
   return changed;
@@ -947,11 +859,6 @@ async function fetchAppSettings() {
   } else {
     loadDeveloperMode();
   }
-  if (chaseTiersColumnAvailable && row?.chase_tiers != null) {
-    applyChaseTierLocal(row.chase_tiers);
-  } else {
-    loadChaseTier();
-  }
   restoreConfigForm();
   return getAdminTierFixedOpenCost();
 }
@@ -985,14 +892,6 @@ async function saveAppSettings(patch = {}) {
     if (developerModeColumnAvailable) payload.developer_mode = enabled;
     else {
       applyDeveloperModeLocal(enabled);
-      localOnlyApplied = true;
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'chase_tiers')) {
-    const tiers = serializeChaseTierIds(patch.chase_tiers);
-    if (chaseTiersColumnAvailable) payload.chase_tiers = tiers;
-    else {
-      applyChaseTierLocal(tiers);
       localOnlyApplied = true;
     }
   }
@@ -1043,10 +942,6 @@ async function saveAppSettings(patch = {}) {
         if (developerModeColumnAvailable) retryPatch.developer_mode = payload.developer_mode;
         else applyDeveloperModeLocal(payload.developer_mode);
       }
-      if (payload.chase_tiers != null) {
-        if (chaseTiersColumnAvailable) retryPatch.chase_tiers = payload.chase_tiers;
-        else applyChaseTierLocal(payload.chase_tiers);
-      }
       if (Object.keys(retryPatch).length) await saveAppSettings(retryPatch);
       return getAppSettingsSnapshot();
     }
@@ -1063,9 +958,6 @@ async function saveAppSettings(patch = {}) {
   if (payload.developer_mode != null) {
     applyDeveloperModeLocal(payload.developer_mode);
   }
-  if (payload.chase_tiers != null) {
-    applyChaseTierLocal(payload.chase_tiers);
-  }
   return getAppSettingsSnapshot();
 }
 
@@ -1080,6 +972,7 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
   isAssist: _isAssist = false,
   fixedTierOpenCost = null,
   chaseCapitalFactors = false,
+  chaseSideOrRow = null,
 } = {}) {
   if (!hasConcessions(concessions)) return [];
   const stop = toNumber(stopLoss);
@@ -1089,7 +982,7 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
     const price = toNumber(item.price);
     if (price == null || price === stop) return null;
     const cost = chaseCapitalFactors
-      ? tierCost * getChaseTierCapitalFactorByRate(item.rate)
+      ? tierCost * getChaseTierCapitalFactorByRate(item.rate, chaseSideOrRow)
       : tierCost;
     const qty = calcQuantityByRisk(cost, price, stop);
     return qty != null && qty > 0 ? qty : null;
@@ -1118,16 +1011,16 @@ function isChaseStrategyRow(row) {
   return isChaseMode(row?.timeframe);
 }
 
-function getConcessionRates(timeframe) {
+function getConcessionRates(timeframe, sideOrRow = null) {
   if (isChaseMode(timeframe)) {
-    return getChaseConcessionRates();
+    return getChaseConcessionRates(sideOrRow);
   }
   // 普通趋势：非开发者模式隐藏 ±50%
   return isDeveloperMode ? CONCESSION_RATES : CONCESSION_RATES_BASIC;
 }
 
 function getConcessionRatesForRow(row) {
-  return getConcessionRates(row?.timeframe);
+  return getConcessionRates(row?.timeframe, row);
 }
 
 function getTierAssistRates() {
@@ -1235,9 +1128,9 @@ function getConfiguredDisplayRates(rateConfigs) {
     .sort((a, b) => a - b);
 }
 
-function isCurrentTrendConcessionSet(concessions, timeframe) {
+function isCurrentTrendConcessionSet(concessions, timeframe, sideOrRow = null) {
   const rates = getSortedDisplayRates(concessions);
-  return ratesMatch(rates, getConfiguredDisplayRates(getConcessionRates(timeframe)));
+  return ratesMatch(rates, getConfiguredDisplayRates(getConcessionRates(timeframe, sideOrRow)));
 }
 
 function isTierAssistRecord(row) {
@@ -1271,9 +1164,9 @@ function shouldHideAssistQuantity(rate) {
   return Math.abs(Number(rate) - 0.8) < 1e-9;
 }
 
-/** 趋势立项 50% 档：仅展示参考，中划线样式 */
-function shouldStrikeTrendConcessionRate(rate) {
-  return Math.abs(Number(rate) - 0.5) < 1e-9;
+/** 趋势立项档位：不再使用中划线样式 */
+function shouldStrikeTrendConcessionRate(_rate) {
+  return false;
 }
 
 /** 趋势立项档位背景：正数 / 负数 / 00% */
@@ -1334,8 +1227,9 @@ function buildAdminDisplayConcessions(row) {
   const options = {
     fixedTierOpenCost: getAdminTierFixedOpenCost(row),
     chaseCapitalFactors: isChaseStrategyRow(row),
+    chaseSideOrRow: row,
   };
-  if (isCurrentTrendConcessionSet(savedConcessions, row?.timeframe)) {
+  if (isCurrentTrendConcessionSet(savedConcessions, row?.timeframe, row)) {
     return applyAdminFixedTierQuantities(savedConcessions, stopLoss, options);
   }
   const rebuilt = buildUnifiedConcessionsForRow(row);
@@ -1550,8 +1444,6 @@ function getCounterTrendTimeRange(row) {
 
 function canShowCounterTrend(row) {
   if (getAdminStrategyTypeInfo(row).type !== 'trend') return false;
-  // 追模式（15m）：禁止切到趋势力预测
-  if (isChaseStrategyRow(row)) return false;
   const entryPrice = toNumber(row?.entryPrice);
   const stopLoss = toNumber(row?.stopLossPrice);
   if (entryPrice == null || stopLoss == null || entryPrice === stopLoss) return false;
@@ -1655,21 +1547,10 @@ function isConcessionItemSelected(item, row) {
   return selected.price != null && itemPrice != null && itemPrice === selected.price;
 }
 
-function isTrendHighlightConcessionRate(rate) {
-  const n = Number(rate);
-  return Number.isFinite(n)
-    && [0.2, 0, -0.2].some((target) => Math.abs(n - target) < 1e-9);
-}
-
 function isAdminConcessionCurrentItem(item, row) {
-  // 趋势力预测：选中态跟随已创建的趋势辅助档位
+  // 趋势力预测：选中态跟随已创建的趋势辅助档位；趋势立项不再做闪耀高亮
   if (isAdminCounterTrendView(row)) {
     return isCounterTrendItemCurrentTierAssist(item, row);
-  }
-  if (getAdminStrategyTypeInfo(row).type === 'trend') {
-    // 追模式：不展示趋势力选中高亮
-    if (isChaseStrategyRow(row)) return false;
-    return isTrendHighlightConcessionRate(item?.rate);
   }
   return false;
 }
@@ -2585,17 +2466,14 @@ async function enterAuthenticatedApp() {
   loadDeveloperMode();
   loadDefaultTimeframe();
   loadCachedKellyRatioFallback();
-  loadChaseTier();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
   syncUnitCostUI();
-  syncChaseTierUI();
   try {
     await fetchAppSettings();
   } catch {
     cachedUnitCostInput = UNIT_COST_DEFAULT;
     loadCachedKellyRatioFallback();
-    loadChaseTier();
     restoreConfigForm();
   }
   setPage('admin');
@@ -3467,12 +3345,16 @@ function normalizeReferenceTakeProfitPrice(price) {
   return clampPriceAtZero(price);
 }
 
-/** 止盈：普通「止盈小」3R；追模式止盈小 1.5R、止盈大按档位 takeProfitR（2.5R） */
-function buildReferenceTakeProfitLabel(entryPrice, stopLoss, decimalPlaces, { chase = false } = {}) {
+/** 止盈：普通「止盈小」3R；追模式按做多/做空分别取止盈大 */
+function buildReferenceTakeProfitLabel(entryPrice, stopLoss, decimalPlaces, { chase = false, chaseSideOrRow = null } = {}) {
   const entry = toNumber(entryPrice);
   const stop = toNumber(stopLoss);
   if (entry == null || stop == null || entry === stop) return '—';
-  const tp = calcTakeProfit(entry, stop, chase ? getChaseTakeProfitR() : REF_TAKE_PROFIT_R);
+  const tp = calcTakeProfit(
+    entry,
+    stop,
+    chase ? getChaseTakeProfitLargeR(chaseSideOrRow) : REF_TAKE_PROFIT_R,
+  );
   if (tp == null) return '—';
   const normalized = normalizeReferenceTakeProfitPrice(tp);
   if (normalized == null) return '—';
@@ -3480,11 +3362,15 @@ function buildReferenceTakeProfitLabel(entryPrice, stopLoss, decimalPlaces, { ch
   return formatTrimmedFixedDecimals(normalized, decimals);
 }
 
-function buildAdminReferenceTakeProfitLabel(entryPrice, stopLoss, decimalPlaces = 0, { chase = false } = {}) {
+function buildAdminReferenceTakeProfitLabel(entryPrice, stopLoss, decimalPlaces = 0, { chase = false, chaseSideOrRow = null } = {}) {
   const entry = toNumber(entryPrice);
   const stop = toNumber(stopLoss);
   if (entry == null || stop == null || entry === stop) return '—';
-  const tp = calcTakeProfit(entry, stop, chase ? getChaseTakeProfitR() : REF_TAKE_PROFIT_R);
+  const tp = calcTakeProfit(
+    entry,
+    stop,
+    chase ? getChaseTakeProfitLargeR(chaseSideOrRow) : REF_TAKE_PROFIT_R,
+  );
   if (tp == null) return '—';
   const normalized = normalizeReferenceTakeProfitPrice(tp);
   if (normalized == null) return '—';
@@ -3672,8 +3558,11 @@ function getTrendConcessionLabel(rate) {
   return matched?.label || formatConcessionPercent(rate);
 }
 
-function getChaseConcessionLabel(rate) {
-  const matched = CHASE_TIER_DEFS.find((item) => Math.abs(Number(item.rate) - Number(rate)) < 1e-9);
+function getChaseConcessionLabel(rate, sideOrRow = null) {
+  const defs = sideOrRow != null
+    ? getChaseTierDefsBySide(sideOrRow)
+    : [...CHASE_LONG_TIER_DEFS, ...CHASE_SHORT_TIER_DEFS];
+  const matched = defs.find((item) => Math.abs(Number(item.rate) - Number(rate)) < 1e-9);
   return matched?.label || formatConcessionPercent(rate);
 }
 
@@ -3719,12 +3608,12 @@ function getDisplayConcessionItems(items) {
     .sort((a, b) => Number(a.rate) - Number(b.rate));
 }
 
-/** 5 档统一：数量小的在上方；无有效数量时按让利从高到低（与固定本金下数量序一致） */
-function sortConcessionItemsQuantityAsc(items) {
+/** 档位统一：可用本金多的在前（数量大≈本金多）；无有效数量时按让利从高到低 */
+function sortConcessionItemsCapitalDesc(items) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const qa = toNumber(String(a?.quantity ?? '').replace(/,/g, ''));
     const qb = toNumber(String(b?.quantity ?? '').replace(/,/g, ''));
-    if (qa != null && qb != null && Math.abs(qa - qb) > 1e-12) return qa - qb;
+    if (qa != null && qb != null && Math.abs(qa - qb) > 1e-12) return qb - qa;
     return Number(b?.rate) - Number(a?.rate);
   });
 }
@@ -4213,6 +4102,7 @@ function renderConcessionsHtml({
   reverseOrder = false,
   sortByRateAsc = false,
   sortByChaseCapitalDesc = false,
+  chaseSideOrRow = null,
   reversePriceQty = false,
   assistLabels = false,
   formatRate = formatConcessionPercent,
@@ -4229,13 +4119,13 @@ function renderConcessionsHtml({
     // 趋势力预测等：按倍数从高到低
     displayItems = displayItems.slice().reverse();
   } else if (sortByChaseCapitalDesc) {
-    // 追模式：操作本金多的在前（+20% → -20% → -50% → -80%）
-    displayItems = sortChaseConcessionItemsByCapitalDesc(displayItems);
+    // 追模式：操作本金多的在前（按做多/做空各自档位资金顺序）
+    displayItems = sortChaseConcessionItemsByCapitalDesc(displayItems, chaseSideOrRow);
   } else if (sortByRateAsc) {
     displayItems = displayItems.slice().sort((a, b) => Number(a.rate) - Number(b.rate));
   } else if (!sideActionsMode && !assistLabels && displayItems.some((item) => toNumber(String(item?.quantity ?? '').replace(/,/g, '')) != null)) {
-    // 趋势立项 / 趋势辅助 5 档：数量小的在上方
-    displayItems = sortConcessionItemsQuantityAsc(displayItems);
+    // 趋势立项 / 趋势辅助：可用本金多的在前
+    displayItems = sortConcessionItemsCapitalDesc(displayItems);
   }
   if (reversePriceQty) displayItems = reverseConcessionPriceQty(displayItems);
   if (!displayItems.length) return '';
@@ -4438,7 +4328,7 @@ function buildTrendFollowingStrategy(open, stop, startTimeValue, startTimeLabel,
   const priceLabel = formatTrimmedFixedDecimals(adjustedOpen, priceDecimalPlaces);
   const tpLabel = formatTrimmedFixedDecimals(tp, tpDecimals);
   const stopLabel = formatPrice(stop);
-  const concessionRates = getConcessionRates(timeframe);
+  const concessionRates = getConcessionRates(timeframe, side);
   const concessionItems = buildConcessionItems(adjustedOpen, stop, openCostTotal, priceDecimalPlaces, concessionRates, reverse);
   const primaryItem = concessionItems.find((item) => Math.abs(Number(item.rate) - PRICE_ADJUSTMENT_RATE) < 1e-9);
   const qty = primaryItem?.quantity ?? formatQuantity(quantity);
@@ -4600,7 +4490,7 @@ function resetFrontPage() {
   rebuildStartTimeOptions(null, { scope: 'trend' });
   if (openInput) openInput.value = '';
   if (stopInput) stopInput.value = '';
-  if (nameInput) nameInput.value = '';
+  if (nameInput) nameInput.value = 'btc';
   const errEl = document.getElementById('error');
   if (errEl) errEl.textContent = '';
   clearStrategyState();
@@ -5679,7 +5569,27 @@ function getAdminCurrentModeTagHtml(row) {
   if (type === 'tier_assist') {
     return '<span class="admin-tier-assist-tag" aria-label="趋势辅助">趋势辅助</span>';
   }
-  return '';
+  if (type !== 'trend') return '';
+  const id = String(row?.id ?? '').trim();
+  if (!id) return '';
+  const syncing = updatingAdminViewModeIds.has(id);
+  const isCounter = isAdminCounterTrendView(row);
+  const canCycle = (isCounter || canShowCounterTrend(row)) && !syncing;
+  const label = isCounter ? '趋势力预测' : '趋势立项';
+  const mod = isCounter ? 'counter' : 'trend';
+  if (!canCycle) {
+    return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
+  }
+  return [
+    '<button type="button"',
+    ` class="admin-mode-tag admin-mode-tag--${mod} is-clickable${syncing ? ' is-syncing' : ''}"`,
+    ` data-admin-mode-cycle data-id="${escapeHtml(id)}"`,
+    ` aria-label="点击切换模式，当前${label}"`,
+    ' title="点击切换模式"',
+    '>',
+    label,
+    '</button>',
+  ].join('');
 }
 
 /** 实心星仅在已标记时展示；切换由做多/做空按钮触发 */
@@ -5847,17 +5757,17 @@ function buildAdminListItemHtml(row) {
     concessions = buildAdminDisplayConcessions(row);
     stopLabel = formatAdminPriceFromValue(row?.stopLossPrice, priceDecimalPlaces) || '—';
     if (isChaseStrategyRow(row)) {
-      // 追模式与 4h 同布局：止盈小 1.5R + 止盈大 2.5R
+      // 追模式：做空止盈小 1.5R / 大 2.5R；做多止盈小 2.5R / 大 4.5R
       takeProfitSmallLabel = buildAdminChaseTakeProfitLabel(
         row?.entryPrice,
         row?.stopLossPrice,
-        CHASE_TAKE_PROFIT_SMALL_R,
+        getChaseTakeProfitSmallR(row),
         priceDecimalPlaces,
       );
       takeProfitLargeLabel = buildAdminChaseTakeProfitLabel(
         row?.entryPrice,
         row?.stopLossPrice,
-        getChaseTakeProfitR(),
+        getChaseTakeProfitLargeR(row),
         priceDecimalPlaces,
       );
     } else {
@@ -5898,21 +5808,19 @@ function buildAdminListItemHtml(row) {
       hideStopColumn: true,
       selectableStrategyId: '',
       isCurrentItem: (item) => isAdminConcessionCurrentItem(item, row),
-      // 趋势力预测：倍数由高到低；趋势立项/趋势辅助 5 档：数量小的在上方
+      // 趋势力预测：倍数由高到低；趋势立项/趋势辅助：本金多的在前
       reverseOrder: showCounterTrend,
       ...(isChaseTrend
         ? {
-          formatRate: getChaseConcessionLabel,
+          formatRate: (rate) => getChaseConcessionLabel(rate, row),
           sortByChaseCapitalDesc: true,
+          chaseSideOrRow: row,
         }
         : {}),
       ...(showCounterTrend
         ? {
           formatRate: formatCounterTrendRate,
           rateHeaderLabel: '倍数',
-          qtyHeaderLabel: '',
-          sideActionsMode: true,
-          sideActionsStrategyId: rawId,
           actionsHeaderHtml: renderCounterTrendFoldLinkHtml(rawId),
         }
         : {}),
@@ -7592,21 +7500,6 @@ function bindMultiplierStep(id, delta) {
 bindMultiplierStep('multiplier-dec', -1);
 bindMultiplierStep('multiplier-inc', 1);
 syncMultiplierUI();
-document.querySelectorAll('[data-chase-option]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const id = btn.getAttribute('data-chase-option');
-    toggleChaseTier(id)
-      .then((changed) => {
-        if (!changed) return;
-        const labels = getConfiguredChaseTierIds()
-          .map((tierId) => CHASE_TIER_DEFS.find((tier) => tier.id === tierId)?.label || tierId)
-          .join('、');
-        showToast(`档位已设为 ${labels}`);
-      })
-      .catch(() => {});
-  });
-});
-syncChaseTierUI();
 const developerModeToggle = document.getElementById('developer-mode-toggle');
 if (developerModeToggle) {
   developerModeToggle.addEventListener('click', () => {
@@ -7904,22 +7797,6 @@ if (adminListEl) {
       if (expandedCounterTrendIds.has(id)) expandedCounterTrendIds.delete(id);
       else expandedCounterTrendIds.add(id);
       renderAdminListItems();
-      return;
-    }
-
-    const counterSideBtn = target.closest('[data-counter-side-action]');
-    if (counterSideBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (isCreatingTierAssist || isAdminSelectionMode || isDeletingStrategies) return;
-      const id = String(counterSideBtn.getAttribute('data-id') ?? '').trim();
-      const side = String(counterSideBtn.getAttribute('data-counter-side-action') ?? '').trim();
-      const rate = Number(counterSideBtn.getAttribute('data-rate'));
-      const price = counterSideBtn.getAttribute('data-price');
-      if (!id || (side !== 'long' && side !== 'short')) return;
-      const row = latestAdminRows.find((item) => String(item?.id ?? '').trim() === id);
-      if (!row) return;
-      createTierAssistFromCounterAction(row, side, rate, price).catch(() => {});
       return;
     }
 
