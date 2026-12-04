@@ -196,8 +196,8 @@ function getCurrentTimeSlot(stepMinutes) {
   return formatStartSlotValue(floorDateToStep(new Date(), stepMinutes));
 }
 
-/** 开始时间可选范围：当前格往前 12 小时；不含未来时间段 */
-const START_TIME_LOOKBACK_HOURS = 12;
+/** 开始时间可选范围：当前格往前 11.5 小时；不含未来时间段 */
+const START_TIME_LOOKBACK_HOURS = 11.5;
 const BUILTIN_DEFAULT_TIMEFRAME = '4h';
 const DEFAULT_TIMEFRAME_OPTIONS = ['15m', '1h', '4h', '8h', '1d'];
 const DEFAULT_TIMEFRAME_STORAGE_KEY = 'ok_default_timeframe';
@@ -470,8 +470,8 @@ const OPEN_COST_TOTAL_PREMIUM_LEVELS = [500, 1000];
 const TAKE_PROFIT_R_MULTIPLE = 1;
 const BEST_TAKE_PROFIT_R = 4.5;
 const STRATEGY_DURATION_PERIODS = 9;
-/** 追模式（15m）：结束时间 = 开始 + 48 个时间维度周期（12 小时） */
-const STRATEGY_DURATION_PERIODS_15M = 48;
+/** 追模式（15m）：结束时间 = 开始 + 46 个时间维度周期（11.5 小时） */
+const STRATEGY_DURATION_PERIODS_15M = 46;
 /** 止盈小/止盈大：自开始时间起满 10 小时后才展示 */
 const TAKE_PROFIT_REVEAL_HOURS = 10;
 const ASSIST_DURATION_PERIODS = 3;
@@ -2675,7 +2675,7 @@ function getTimeSlotsByMode(mode) {
   const currentSlot = floorDateToStep(now, stepMinutes);
   const lookbackMs = START_TIME_LOOKBACK_HOURS * 60 * 60 * 1000;
   const maxPastSteps = Math.max(0, Math.floor(lookbackMs / (stepMinutes * 60 * 1000)));
-  // 当前格往前 12 小时内的历史格；未来时间段不进入选项
+  // 当前格往前 11.5 小时内的历史格；未来时间段不进入选项
   for (let i = maxPastSteps; i >= 0; i -= 1) {
     const at = new Date(currentSlot.getTime() - i * stepMinutes * 60 * 1000);
     if (at.getTime() > now.getTime()) continue;
@@ -4931,7 +4931,7 @@ function getOutcomeStatusInfo(outcomeStatus) {
 function getStrategyEndAt(row) {
   const startAt = getStrategyStartAt(row);
   const unitMin = Number(row?.timeframeMinutes) || getTimeframeMinutes(row?.timeframe);
-  // 追模式（15m）：展示/筛选统一按开始 + 48 个时间维度周期（12 小时；兼容旧单 expires_at）
+  // 追模式（15m）：展示/筛选统一按开始 + 46 个时间维度周期（11.5 小时；兼容旧单 expires_at）
   if (isChaseStrategyRow(row) && startAt && Number.isFinite(unitMin) && unitMin > 0) {
     return new Date(startAt.getTime() + unitMin * STRATEGY_DURATION_PERIODS_15M * 60 * 1000);
   }
