@@ -4950,20 +4950,29 @@ function formatCompactDateTimeLabel(d, base = new Date()) {
   return `${date} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+/** 复制闹钟：固定按开始时间 + 10 小时（与挂单总时长无关） */
+const ALARM_COPY_OFFSET_HOURS = 10;
+
 /** 凌晨 0–7 点（未到 7:00）的闹钟推迟到当天 7:00；界面倒计时/时间展示不变 */
-function resolveAlarmDateTime(endAt) {
-  if (!(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return null;
-  if (endAt.getHours() >= 7) return endAt;
-  const adjusted = new Date(endAt.getTime());
+function resolveAlarmDateTime(at) {
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return null;
+  if (at.getHours() >= 7) return at;
+  const adjusted = new Date(at.getTime());
   adjusted.setHours(7, 0, 0, 0);
   return adjusted;
 }
 
-function buildAlarmCopyText(name, endAt) {
+function resolveAlarmCopyDateTime(startAt) {
+  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
+  const alarmAt = new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000);
+  return resolveAlarmDateTime(alarmAt);
+}
+
+function buildAlarmCopyText(name, startAt) {
   const title = formatStrategyCardTitle(name);
-  const time = formatCompactDateTimeLabel(resolveAlarmDateTime(endAt));
+  const time = formatCompactDateTimeLabel(resolveAlarmCopyDateTime(startAt));
   if (!title || !time) return '';
-  return `请加一个${time}点的闹钟，名称为${title} 挂单周期已结束。`;
+  return `请加一个${time}点的闹钟，名称为${title} 周期即将结束。`;
 }
 
 function formatAdminTimeRange(startAt, endAt) {
@@ -5799,7 +5808,7 @@ function buildAdminListItemHtml(row) {
   const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownWithinUrgentWindow(endAt)
     ? ' admin-time-status--urgent'
     : '';
-  const alarmText = buildAlarmCopyText(nameRaw, endAt);
+  const alarmText = buildAlarmCopyText(nameRaw, baseStartAt);
   const timeBadgeHtml = timeBadge && expiresAt
     ? [
       `<div class="admin-time-status admin-time-status--${timeBadge.type}${timeBadgeUrgent}">`,
@@ -5940,7 +5949,7 @@ function resolveExpireAlertKey(el, endAt) {
 
 function buildExpireAlertPhrase(name) {
   const label = String(name ?? '').trim() || '有单据';
-  return `${label} 挂单周期已结束`;
+  return `${label} 周期强制结束`;
 }
 
 function pickExpireSpeechVoice() {
