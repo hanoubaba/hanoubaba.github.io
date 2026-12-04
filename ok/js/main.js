@@ -196,8 +196,8 @@ function getCurrentTimeSlot(stepMinutes) {
   return formatStartSlotValue(floorDateToStep(new Date(), stepMinutes));
 }
 
-/** 开始时间可选范围：当前格往前 10 小时；不含未来时间段 */
-const START_TIME_LOOKBACK_HOURS = 10;
+/** 开始时间可选范围：当前格往前 12 小时；不含未来时间段 */
+const START_TIME_LOOKBACK_HOURS = 12;
 const BUILTIN_DEFAULT_TIMEFRAME = '4h';
 const DEFAULT_TIMEFRAME_OPTIONS = ['15m', '1h', '4h', '8h', '1d'];
 const DEFAULT_TIMEFRAME_STORAGE_KEY = 'ok_default_timeframe';
@@ -470,8 +470,10 @@ const OPEN_COST_TOTAL_PREMIUM_LEVELS = [500, 1000];
 const TAKE_PROFIT_R_MULTIPLE = 1;
 const BEST_TAKE_PROFIT_R = 4.5;
 const STRATEGY_DURATION_PERIODS = 9;
-/** 追模式（15m）：结束时间 = 开始 + 40 个时间维度周期（10 小时） */
-const STRATEGY_DURATION_PERIODS_15M = 40;
+/** 追模式（15m）：结束时间 = 开始 + 48 个时间维度周期（12 小时） */
+const STRATEGY_DURATION_PERIODS_15M = 48;
+/** 止盈小/止盈大：自开始时间起满 10 小时后才展示 */
+const TAKE_PROFIT_REVEAL_HOURS = 10;
 const ASSIST_DURATION_PERIODS = 3;
 const ASSIST_TAKE_PROFIT_MULTIPLE = 2;
 /** 反趋势：挂单档位 = 原策略 1/2/3/5 倍止盈价，止损 = 10 倍止盈价；另展示 10R–100R 价格（无数量） */
@@ -2673,7 +2675,7 @@ function getTimeSlotsByMode(mode) {
   const currentSlot = floorDateToStep(now, stepMinutes);
   const lookbackMs = START_TIME_LOOKBACK_HOURS * 60 * 60 * 1000;
   const maxPastSteps = Math.max(0, Math.floor(lookbackMs / (stepMinutes * 60 * 1000)));
-  // 当前格往前 10 小时内的历史格；未来时间段不进入选项
+  // 当前格往前 12 小时内的历史格；未来时间段不进入选项
   for (let i = maxPastSteps; i >= 0; i -= 1) {
     const at = new Date(currentSlot.getTime() - i * stepMinutes * 60 * 1000);
     if (at.getTime() > now.getTime()) continue;
@@ -3430,26 +3432,44 @@ function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   return formatTrimmedFixedDecimals(cushioned, decimals);
 }
 
+function getTakeProfitRevealAt(startAt) {
+  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
+  return new Date(startAt.getTime() + TAKE_PROFIT_REVEAL_HOURS * 60 * 60 * 1000);
+}
+
+/** 默认隐藏止盈小/止盈大；自开始时间起满 10 小时后才展示 */
+function shouldRevealTakeProfitTargets(startAt, now = new Date()) {
+  const revealAt = getTakeProfitRevealAt(startAt);
+  if (!revealAt) return false;
+  return now.getTime() >= revealAt.getTime();
+}
+
 function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLossLabel, {
   hideTakeProfitLarge = false,
+  hideTakeProfitTargets = false,
   takeProfitSmallTitle = '止盈小',
   /** 追模式旧布局：止盈大在左、止盈在中（已由三档布局替代） */
   takeProfitLargeOnLeft = false,
   stopLossCopyLabel = null,
+  takeProfitRevealAt = null,
 } = {}) {
   const tpSmallRaw = String(takeProfitSmallLabel ?? '').trim() || '—';
   const tpLargeRaw = String(takeProfitLargeLabel ?? '').trim() || '—';
   const slRaw = String(stopLossLabel ?? '').trim() || '—';
   const slCopyRaw = String(stopLossCopyLabel ?? slRaw).trim() || slRaw;
   const smallTitle = String(takeProfitSmallTitle ?? '').trim() || '止盈小';
+  const placeholder = '<span class="admin-item__tp-sl-item admin-item__tp-sl-item--placeholder" aria-hidden="true"></span>';
 
   let leftBlock;
   let centerBlock;
-  if (takeProfitLargeOnLeft) {
+  if (hideTakeProfitTargets) {
+    leftBlock = placeholder;
+    centerBlock = placeholder;
+  } else if (takeProfitLargeOnLeft) {
     leftBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp-small', '止盈大', tpLargeRaw, '止盈大价格');
     centerBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp', smallTitle, tpSmallRaw, `${smallTitle}价格`);
   } else if (hideTakeProfitLarge) {
-    leftBlock = '<span class="admin-item__tp-sl-item admin-item__tp-sl-item--placeholder" aria-hidden="true"></span>';
+    leftBlock = placeholder;
     centerBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp', smallTitle, tpSmallRaw, `${smallTitle}价格`);
   } else {
     // 普通：止盈小 | 止盈大 | 止损
@@ -3457,8 +3477,15 @@ function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabe
     centerBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp', '止盈大', tpLargeRaw, '止盈大价格');
   }
 
+  const revealAtIso = hideTakeProfitTargets && takeProfitRevealAt instanceof Date && !Number.isNaN(takeProfitRevealAt.getTime())
+    ? takeProfitRevealAt.toISOString()
+    : '';
+  const revealAttr = revealAtIso
+    ? ` data-tp-reveal-at="${escapeHtml(revealAtIso)}"`
+    : '';
+
   return [
-    '<div class="admin-item__tp-sl" aria-label="止盈止损">',
+    `<div class="admin-item__tp-sl" aria-label="止盈止损"${revealAttr}>`,
     leftBlock,
     centerBlock,
     renderAdminTpSlBlock('admin-item__tp-sl-item--sl', '止损', slRaw, '止损价格', {
@@ -4904,7 +4931,7 @@ function getOutcomeStatusInfo(outcomeStatus) {
 function getStrategyEndAt(row) {
   const startAt = getStrategyStartAt(row);
   const unitMin = Number(row?.timeframeMinutes) || getTimeframeMinutes(row?.timeframe);
-  // 追模式（15m）：展示/筛选统一按开始 + 40 个时间维度周期（10 小时；兼容旧单 expires_at）
+  // 追模式（15m）：展示/筛选统一按开始 + 48 个时间维度周期（12 小时；兼容旧单 expires_at）
   if (isChaseStrategyRow(row) && startAt && Number.isFinite(unitMin) && unitMin > 0) {
     return new Date(startAt.getTime() + unitMin * STRATEGY_DURATION_PERIODS_15M * 60 * 1000);
   }
@@ -5694,6 +5721,13 @@ function buildAdminListItemHtml(row) {
     && !isAssistLikeStrategy
     && !isTierAssistStrategy,
   );
+  const baseStartAt = getStrategyStartAt(row);
+  const baseEndAt = getStrategyEndAt(row);
+  const counterTimeRange = showCounterTrend ? getCounterTrendTimeRange(row) : null;
+  const startAt = showCounterTrend ? counterTimeRange?.startAt : baseStartAt;
+  const endAt = showCounterTrend ? counterTimeRange?.endAt : baseEndAt;
+  const takeProfitRevealAt = getTakeProfitRevealAt(baseStartAt);
+  const hideTakeProfitTargets = !shouldRevealTakeProfitTargets(baseStartAt);
   const sideLabel = getPositionSideLabel(sideMod);
   const starred = isStrategyStarred(row);
   const sideTagHtml = sideLabel
@@ -5730,6 +5764,8 @@ function buildAdminListItemHtml(row) {
     showCounterTrend
       ? ''
       : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLabel, {
+        hideTakeProfitTargets,
+        takeProfitRevealAt,
         stopLossCopyLabel: buildStopLossCopyLabel(
           isAssistLikeStrategy
             ? (row?.inputStopLoss ?? row?.entryPrice)
@@ -5741,11 +5777,6 @@ function buildAdminListItemHtml(row) {
         ),
       }),
   ].join('');
-  const baseStartAt = getStrategyStartAt(row);
-  const baseEndAt = getStrategyEndAt(row);
-  const counterTimeRange = showCounterTrend ? getCounterTrendTimeRange(row) : null;
-  const startAt = showCounterTrend ? counterTimeRange?.startAt : baseStartAt;
-  const endAt = showCounterTrend ? counterTimeRange?.endAt : baseEndAt;
   const timeRange = showTimeMeta
     ? escapeHtml(formatAdminTimeRange(startAt, endAt))
     : '';
@@ -6086,6 +6117,13 @@ function enqueueExpireAlert({ key, name }) {
 
 function updateAdminCountdowns() {
   const now = new Date();
+  let needTakeProfitRevealRefresh = false;
+  document.querySelectorAll('.admin-item__tp-sl[data-tp-reveal-at]').forEach((el) => {
+    const revealAt = parseDateValue(el.getAttribute('data-tp-reveal-at'));
+    if (revealAt && now.getTime() >= revealAt.getTime()) {
+      needTakeProfitRevealRefresh = true;
+    }
+  });
   document.querySelectorAll('.admin-time-status__value[data-time-status="active"]').forEach((el) => {
     const endAt = parseDateValue(el.getAttribute('data-expires-at'));
     const container = el.closest('.admin-time-status');
@@ -6110,6 +6148,9 @@ function updateAdminCountdowns() {
     container?.classList.toggle('admin-time-status--urgent', isCountdownWithinUrgentWindow(endAt, now));
   });
   syncExpireKeepAlive();
+  if (needTakeProfitRevealRefresh && currentPage === 'admin') {
+    renderAdminListItems();
+  }
 }
 
 let adminCountdownTimer = null;
