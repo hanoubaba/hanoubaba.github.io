@@ -2564,6 +2564,12 @@ function normalizeOutcomeStatus(outcomeStatus) {
   return outcomeStatus === 'profit' || outcomeStatus === 'loss' || outcomeStatus === 'not_filled' ? outcomeStatus : 'pending';
 }
 
+/** 盈亏状态已赋值（盈利/亏损/未成交）后不再倒计时与到期提醒 */
+function isOutcomeStatusAssigned(outcomeStatus) {
+  const normalized = normalizeOutcomeStatus(outcomeStatus);
+  return normalized === 'profit' || normalized === 'loss' || normalized === 'not_filled';
+}
+
 function fromDbRecord(row) {
   return {
     id: row.id,
@@ -5813,11 +5819,13 @@ function buildAdminListItemHtml(row) {
   const editTargetRow = resolveEditableStrategyRow(row);
   const editTargetId = String(editTargetRow?.id ?? '').trim();
   const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode);
-  const timeBadge = showTimeMeta ? getTimeBadgeInfo(endAt) : null;
+  const outcomeAssigned = isOutcomeStatusAssigned(row?.outcomeStatus);
+  // 盈亏已赋值：不再展示倒计时，也不再触发弹框/语音
+  const timeBadge = showTimeMeta && !outcomeAssigned ? getTimeBadgeInfo(endAt) : null;
   const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownInAlmostEndWindow(baseStartAt, endAt)
     ? ' admin-time-status--urgent'
     : '';
-  const alarmText = buildAlarmCopyText(nameRaw, baseStartAt);
+  const alarmText = !outcomeAssigned ? buildAlarmCopyText(nameRaw, baseStartAt) : '';
   const startAtIso = baseStartAt ? escapeHtml(baseStartAt.toISOString()) : '';
   const startAtAttr = startAtIso ? ` data-start-at="${startAtIso}"` : '';
   const timeBadgeHtml = timeBadge && expiresAt
@@ -5957,6 +5965,16 @@ function resolveExpireAlertKey(el, endAt) {
   if (id) return id;
   if (endAt instanceof Date && !Number.isNaN(endAt.getTime())) return endAt.toISOString();
   return String(el?.getAttribute('data-expires-at') ?? '').trim();
+}
+
+function resolveExpireAlertOutcomeAssigned(el) {
+  const item = el?.closest?.('.admin-item');
+  const id = String(item?.getAttribute('data-id') ?? '').trim();
+  if (id && Array.isArray(latestAdminRows)) {
+    const row = latestAdminRows.find((entry) => String(entry?.id ?? '').trim() === id);
+    if (row) return isOutcomeStatusAssigned(row.outcomeStatus);
+  }
+  return false;
 }
 
 function buildExpireAlertPhrase(name) {
@@ -6144,6 +6162,7 @@ function enqueueExpireAlert({ key, name, phrase, desc } = {}) {
 }
 
 function enqueueAlmostEndAlert(el, endAt) {
+  if (resolveExpireAlertOutcomeAssigned(el)) return;
   const startAt = parseDateValue(el?.getAttribute('data-start-at'));
   if (!startAt || !(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return;
   const almostAt = new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000);
@@ -6174,11 +6193,20 @@ function updateAdminCountdowns() {
     if (!endAt || getTimeRangeStatusByEndAt(endAt) === 'ended') {
       const item = el.closest('.admin-item');
       const headRight = item?.querySelector('.admin-item__head-right');
-      enqueueExpireAlert({
-        key: resolveExpireAlertKey(el, endAt),
-        name: resolveExpireAlertLabel(el),
-      });
+      if (!resolveExpireAlertOutcomeAssigned(el)) {
+        enqueueExpireAlert({
+          key: resolveExpireAlertKey(el, endAt),
+          name: resolveExpireAlertLabel(el),
+        });
+      }
       container?.remove();
+      if (headRight && !headRight.childElementCount) headRight.remove();
+      return;
+    }
+    if (resolveExpireAlertOutcomeAssigned(el)) {
+      container?.remove();
+      const item = el.closest('.admin-item');
+      const headRight = item?.querySelector('.admin-item__head-right');
       if (headRight && !headRight.childElementCount) headRight.remove();
       return;
     }
