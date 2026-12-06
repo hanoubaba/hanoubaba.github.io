@@ -5006,6 +5006,15 @@ function isCountdownWithinUrgentWindow(endAt, now = new Date()) {
   return Number.isFinite(diffMs) && diffMs > 0 && diffMs <= COUNTDOWN_URGENT_HOURS * 60 * 60 * 1000;
 }
 
+/** 自开始满 10 小时且尚未强制结束：倒计时红色闪烁 +「即将结束」提醒窗口 */
+function isCountdownInAlmostEndWindow(startAt, endAt, now = new Date()) {
+  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return false;
+  if (!(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return false;
+  const almostAtMs = startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000;
+  const nowMs = now.getTime();
+  return nowMs >= almostAtMs && nowMs < endAt.getTime();
+}
+
 function getTimeRangeStatusByEndAt(endAt) {
   if (!endAt) return 'active';
   const nowTs = Date.now();
@@ -5805,7 +5814,7 @@ function buildAdminListItemHtml(row) {
   const editTargetId = String(editTargetRow?.id ?? '').trim();
   const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode);
   const timeBadge = showTimeMeta ? getTimeBadgeInfo(endAt) : null;
-  const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownWithinUrgentWindow(endAt)
+  const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownInAlmostEndWindow(baseStartAt, endAt)
     ? ' admin-time-status--urgent'
     : '';
   const alarmText = buildAlarmCopyText(nameRaw, baseStartAt);
@@ -6181,7 +6190,11 @@ function updateAdminCountdowns() {
       void el.offsetWidth;
       el.classList.add('is-ticking');
     }
-    container?.classList.toggle('admin-time-status--urgent', isCountdownWithinUrgentWindow(endAt, now));
+    const startAt = parseDateValue(el.getAttribute('data-start-at'));
+    container?.classList.toggle(
+      'admin-time-status--urgent',
+      isCountdownInAlmostEndWindow(startAt, endAt, now),
+    );
   });
   syncExpireKeepAlive();
   if (needTakeProfitRevealRefresh && currentPage === 'admin') {
