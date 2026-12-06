@@ -1372,14 +1372,14 @@ button.admin-time-status__tag:focus-visible {
 }
 
 .admin-time-status--urgent .admin-time-status__tag {
-  background: #fff7ed;
-  color: #c2410c;
-  border: 1px solid #fdba74;
-  animation: admin-time-status-blink 1.2s ease-in-out infinite;
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+  animation: admin-time-status-blink 1s ease-in-out infinite;
 }
 
 .admin-time-status--urgent .admin-time-status__value.is-ticking {
-  animation: admin-time-status-tick 0.35s ease, admin-time-status-blink 1.2s ease-in-out infinite;
+  animation: admin-time-status-tick 0.35s ease, admin-time-status-blink 1s ease-in-out infinite;
 }
 
 @keyframes admin-time-status-pulse {
@@ -1409,11 +1409,15 @@ button.admin-time-status__tag:focus-visible {
 @keyframes admin-time-status-blink {
   0%, 100% {
     opacity: 1;
-    box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.28);
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.3);
+    background: #fef2f2;
+    color: #b91c1c;
   }
   50% {
-    opacity: 0.72;
-    box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.22);
+    opacity: 0.78;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.32);
+    background: #fee2e2;
+    color: #991b1b;
   }
 }
 

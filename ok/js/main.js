@@ -5809,6 +5809,8 @@ function buildAdminListItemHtml(row) {
     ? ' admin-time-status--urgent'
     : '';
   const alarmText = buildAlarmCopyText(nameRaw, baseStartAt);
+  const startAtIso = baseStartAt ? escapeHtml(baseStartAt.toISOString()) : '';
+  const startAtAttr = startAtIso ? ` data-start-at="${startAtIso}"` : '';
   const timeBadgeHtml = timeBadge && expiresAt
     ? [
       `<div class="admin-time-status admin-time-status--${timeBadge.type}${timeBadgeUrgent}">`,
@@ -5818,12 +5820,13 @@ function buildAdminListItemHtml(row) {
           ` class="admin-time-status__tag admin-time-status__value"`,
           ` data-copy-text="${escapeHtml(alarmText)}"`,
           ` data-expires-at="${expiresAt}"`,
+          startAtAttr,
           ` data-time-status="${timeBadge.timeStatus}"`,
           ' title="点击复制闹钟指令"',
           ' aria-label="复制闹钟指令"',
           `>${escapeHtml(timeBadge.label)}</button>`,
         ].join('')
-        : `<span class="admin-time-status__tag admin-time-status__value" data-expires-at="${expiresAt}" data-time-status="${timeBadge.timeStatus}">${escapeHtml(timeBadge.label)}</span>`,
+        : `<span class="admin-time-status__tag admin-time-status__value" data-expires-at="${expiresAt}"${startAtAttr} data-time-status="${timeBadge.timeStatus}">${escapeHtml(timeBadge.label)}</span>`,
       '</div>',
     ].join('')
     : '';
@@ -5950,6 +5953,11 @@ function resolveExpireAlertKey(el, endAt) {
 function buildExpireAlertPhrase(name) {
   const label = String(name ?? '').trim() || '有单据';
   return `${label} 周期强制结束`;
+}
+
+function buildAlmostEndAlertPhrase(name) {
+  const label = String(name ?? '').trim() || '有单据';
+  return `${label} 周期即将结束`;
 }
 
 function pickExpireSpeechVoice() {
@@ -6091,14 +6099,14 @@ function closeExpireAlert() {
   flushExpireAlertQueue();
 }
 
-function openExpireAlert({ name }) {
+function openExpireAlert({ name, phrase, desc } = {}) {
   const alertEl = document.getElementById('expire-alert');
   const titleEl = document.getElementById('expire-alert-title');
   const descEl = document.getElementById('expire-alert-desc');
   if (!alertEl || !titleEl || !descEl) return;
   const label = String(name ?? '').trim() || '有单据';
-  titleEl.textContent = buildExpireAlertPhrase(label);
-  descEl.textContent = '倒计时已结束，请及时处理。';
+  titleEl.textContent = String(phrase ?? '').trim() || buildExpireAlertPhrase(label);
+  descEl.textContent = String(desc ?? '').trim() || '倒计时已结束，请及时处理。';
   expireAlertOpen = true;
   alertEl.hidden = false;
 }
@@ -6110,18 +6118,36 @@ function flushExpireAlertQueue() {
   openExpireAlert(next);
 }
 
-function enqueueExpireAlert({ key, name }) {
+function enqueueExpireAlert({ key, name, phrase, desc } = {}) {
   const alertKey = String(key ?? '').trim();
   if (!alertKey || expireAlertShownKeys.has(alertKey)) return;
   expireAlertShownKeys.add(alertKey);
   const label = String(name ?? '').trim() || '有单据';
+  const nextPhrase = String(phrase ?? '').trim() || buildExpireAlertPhrase(label);
+  const nextDesc = String(desc ?? '').trim() || '倒计时已结束，请及时处理。';
   // 多个同时结束：只保留最后一个弹框与播报
   expireAlertQueue.length = 0;
-  expireAlertQueue.push({ name: label });
-  announceExpireAlert(buildExpireAlertPhrase(label));
-  if (expireAlertOpen) openExpireAlert({ name: label });
+  expireAlertQueue.push({ name: label, phrase: nextPhrase, desc: nextDesc });
+  announceExpireAlert(nextPhrase);
+  if (expireAlertOpen) openExpireAlert({ name: label, phrase: nextPhrase, desc: nextDesc });
   else flushExpireAlertQueue();
   syncExpireKeepAlive();
+}
+
+function enqueueAlmostEndAlert(el, endAt) {
+  const startAt = parseDateValue(el?.getAttribute('data-start-at'));
+  if (!startAt || !(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return;
+  const almostAt = new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000);
+  const nowMs = Date.now();
+  if (nowMs < almostAt.getTime() || nowMs >= endAt.getTime()) return;
+  const id = resolveExpireAlertKey(el, endAt);
+  const label = resolveExpireAlertLabel(el);
+  enqueueExpireAlert({
+    key: `almost:${id}`,
+    name: label,
+    phrase: buildAlmostEndAlertPhrase(label),
+    desc: '已过 10 小时，请注意周期即将结束。',
+  });
 }
 
 function updateAdminCountdowns() {
@@ -6147,6 +6173,7 @@ function updateAdminCountdowns() {
       if (headRight && !headRight.childElementCount) headRight.remove();
       return;
     }
+    enqueueAlmostEndAlert(el, endAt);
     const nextLabel = formatCountdownTo(endAt, now);
     if (el.textContent !== nextLabel) {
       el.textContent = nextLabel;
