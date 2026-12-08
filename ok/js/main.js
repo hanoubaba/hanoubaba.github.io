@@ -472,8 +472,6 @@ const BEST_TAKE_PROFIT_R = 4.5;
 const STRATEGY_DURATION_PERIODS = 9;
 /** 追模式（15m）：结束时间 = 开始 + 48 个时间维度周期（12 小时） */
 const STRATEGY_DURATION_PERIODS_15M = 48;
-/** 止盈小/止盈大：自开始时间起满 10 小时后才展示 */
-const TAKE_PROFIT_REVEAL_HOURS = 10;
 const ASSIST_DURATION_PERIODS = 3;
 const ASSIST_TAKE_PROFIT_MULTIPLE = 2;
 /** 反趋势：挂单档位 = 原策略 1/2/3/5 倍止盈价，止损 = 10 倍止盈价；另展示 10R–100R 价格（无数量） */
@@ -3438,26 +3436,12 @@ function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   return formatTrimmedFixedDecimals(cushioned, decimals);
 }
 
-function getTakeProfitRevealAt(startAt) {
-  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
-  return new Date(startAt.getTime() + TAKE_PROFIT_REVEAL_HOURS * 60 * 60 * 1000);
-}
-
-/** 默认隐藏止盈小/止盈大；自开始时间起满 10 小时后才展示 */
-function shouldRevealTakeProfitTargets(startAt, now = new Date()) {
-  const revealAt = getTakeProfitRevealAt(startAt);
-  if (!revealAt) return false;
-  return now.getTime() >= revealAt.getTime();
-}
-
 function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLossLabel, {
   hideTakeProfitLarge = false,
-  hideTakeProfitTargets = false,
   takeProfitSmallTitle = '止盈小',
   /** 追模式旧布局：止盈大在左、止盈在中（已由三档布局替代） */
   takeProfitLargeOnLeft = false,
   stopLossCopyLabel = null,
-  takeProfitRevealAt = null,
 } = {}) {
   const tpSmallRaw = String(takeProfitSmallLabel ?? '').trim() || '—';
   const tpLargeRaw = String(takeProfitLargeLabel ?? '').trim() || '—';
@@ -3468,10 +3452,7 @@ function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabe
 
   let leftBlock;
   let centerBlock;
-  if (hideTakeProfitTargets) {
-    leftBlock = placeholder;
-    centerBlock = placeholder;
-  } else if (takeProfitLargeOnLeft) {
+  if (takeProfitLargeOnLeft) {
     leftBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp-small', '止盈大', tpLargeRaw, '止盈大价格');
     centerBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp', smallTitle, tpSmallRaw, `${smallTitle}价格`);
   } else if (hideTakeProfitLarge) {
@@ -3483,15 +3464,8 @@ function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabe
     centerBlock = renderAdminTpSlBlock('admin-item__tp-sl-item--tp', '止盈大', tpLargeRaw, '止盈大价格');
   }
 
-  const revealAtIso = hideTakeProfitTargets && takeProfitRevealAt instanceof Date && !Number.isNaN(takeProfitRevealAt.getTime())
-    ? takeProfitRevealAt.toISOString()
-    : '';
-  const revealAttr = revealAtIso
-    ? ` data-tp-reveal-at="${escapeHtml(revealAtIso)}"`
-    : '';
-
   return [
-    `<div class="admin-item__tp-sl" aria-label="止盈止损"${revealAttr}>`,
+    '<div class="admin-item__tp-sl" aria-label="止盈止损">',
     leftBlock,
     centerBlock,
     renderAdminTpSlBlock('admin-item__tp-sl-item--sl', '止损', slRaw, '止损价格', {
@@ -5750,8 +5724,6 @@ function buildAdminListItemHtml(row) {
   const counterTimeRange = showCounterTrend ? getCounterTrendTimeRange(row) : null;
   const startAt = showCounterTrend ? counterTimeRange?.startAt : baseStartAt;
   const endAt = showCounterTrend ? counterTimeRange?.endAt : baseEndAt;
-  const takeProfitRevealAt = getTakeProfitRevealAt(baseStartAt);
-  const hideTakeProfitTargets = !shouldRevealTakeProfitTargets(baseStartAt);
   const sideLabel = getPositionSideLabel(sideMod);
   const starred = isStrategyStarred(row);
   const sideTagHtml = sideLabel
@@ -5788,8 +5760,6 @@ function buildAdminListItemHtml(row) {
     showCounterTrend
       ? ''
       : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLabel, {
-        hideTakeProfitTargets,
-        takeProfitRevealAt,
         stopLossCopyLabel: buildStopLossCopyLabel(
           isAssistLikeStrategy
             ? (row?.inputStopLoss ?? row?.entryPrice)
@@ -6180,13 +6150,6 @@ function enqueueAlmostEndAlert(el, endAt) {
 
 function updateAdminCountdowns() {
   const now = new Date();
-  let needTakeProfitRevealRefresh = false;
-  document.querySelectorAll('.admin-item__tp-sl[data-tp-reveal-at]').forEach((el) => {
-    const revealAt = parseDateValue(el.getAttribute('data-tp-reveal-at'));
-    if (revealAt && now.getTime() >= revealAt.getTime()) {
-      needTakeProfitRevealRefresh = true;
-    }
-  });
   document.querySelectorAll('.admin-time-status__value[data-time-status="active"]').forEach((el) => {
     const endAt = parseDateValue(el.getAttribute('data-expires-at'));
     const container = el.closest('.admin-time-status');
@@ -6225,9 +6188,6 @@ function updateAdminCountdowns() {
     );
   });
   syncExpireKeepAlive();
-  if (needTakeProfitRevealRefresh && currentPage === 'admin') {
-    renderAdminListItems();
-  }
 }
 
 let adminCountdownTimer = null;
