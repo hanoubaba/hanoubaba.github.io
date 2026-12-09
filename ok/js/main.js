@@ -327,13 +327,13 @@ const CHASE_SHORT_TIER_DEFS = [
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 /**
- * 追模式做多档位：80% / 50% / 20%
+ * 追模式做多档位：20% / -20% / -50%
  * 资金比例 6:3:1
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p80', rate: 0.8, label: '80%', capitalFactor: 6 / 10 },
-  { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 3 / 10 },
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
