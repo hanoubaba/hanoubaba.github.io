@@ -318,24 +318,22 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式做空档位（默认 4 档）：+20% / -20% / -50% / -80%
- * 资金按定义顺序依次递减一半（1/2、1/4、1/8、1/16）
+ * 追模式做空档位：20% / -20% / -50%
+ * 资金比例 6:3:1
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '+20%' },
-  { id: 'm20', rate: -0.2, label: '-20%' },
-  { id: 'm50', rate: -0.5, label: '-50%' },
-  { id: 'm80', rate: -0.8, label: '-80%' },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 /**
- * 追模式做多档位：80% / 50% / 20% / -20%
- * 资金按定义顺序依次递减一半（1/2、1/4、1/8、1/16）
+ * 追模式做多档位：80% / 50% / 20%
+ * 资金比例 6:3:1
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p80', rate: 0.8, label: '80%' },
-  { id: 'p50', rate: 0.5, label: '50%' },
-  { id: 'p20', rate: 0.2, label: '20%' },
-  { id: 'm20', rate: -0.2, label: '-20%' },
+  { id: 'p80', rate: 0.8, label: '80%', capitalFactor: 6 / 10 },
+  { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 3 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 10 },
 ];
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
@@ -363,10 +361,13 @@ function getChaseTierDefsBySide(sideOrRow) {
     : CHASE_LONG_TIER_DEFS;
 }
 
-/** 档位按定义顺序，资金依次 1/2、1/4、1/8、1/16… */
+/** 档位资金：优先用定义里的 capitalFactor；否则按顺序 1/2、1/4、1/8、1/16… */
 function withChaseCapitalFactors(defs) {
   return (Array.isArray(defs) ? defs : []).map((tier, index) => {
-    const capitalFactor = 1 / (2 ** (index + 1));
+    const explicit = Number(tier?.capitalFactor);
+    const capitalFactor = Number.isFinite(explicit) && explicit > 0
+      ? explicit
+      : 1 / (2 ** (index + 1));
     return { ...tier, capitalFactor };
   });
 }
@@ -402,7 +403,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位；资金按档位顺序依次减半 */
+/** 追模式：做多 / 做空各自固定档位（资金比例均为 6:3:1） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
