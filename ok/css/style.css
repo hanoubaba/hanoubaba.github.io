@@ -413,6 +413,7 @@ body.login-mode {
 #stats-page[hidden],
 #winrate-page[hidden],
 #methodology-page[hidden],
+#theory-reserve-page[hidden],
 #playbook-page[hidden],
 #cases-page[hidden],
 #observations-page[hidden],
@@ -3598,7 +3599,7 @@ button.admin-time-status__tag:focus-visible {
     flex-shrink: 0;
   }
 
-  .panel:not(.admin-page):not(.stats-page):not(.winrate-page):not(.methodology-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
+  .panel:not(.admin-page):not(.stats-page):not(.winrate-page):not(.methodology-page):not(.theory-reserve-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
     flex-shrink: 0;
   }
 
@@ -4559,7 +4560,8 @@ button.admin-time-status__tag:focus-visible {
 @media (max-width: 480px) {
   .stats-page,
   .winrate-page,
-  .methodology-page {
+  .methodology-page,
+  .theory-reserve-page {
     flex: 1;
     min-height: 0;
     overflow-y: auto;

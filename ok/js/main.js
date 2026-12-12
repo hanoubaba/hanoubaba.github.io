@@ -2121,6 +2121,29 @@ const METHODOLOGY_SECTIONS = [
   },
 ];
 
+const THEORY_RESERVE_SECTIONS = [
+  {
+    title: '理论储备',
+    items: [
+      '所有问题都可以被解决。',
+      '震荡＋假信号＝趋势',
+      '趋势实现＋假信号 = 结束',
+      '鱼头鱼身鱼尾理论，对应挂单，调整，收尾。',
+      '做空速度快，做多空间大。',
+      '时间止盈，空间止损。',
+      '未来如果频繁恶意止损可延伸止损50%应对。',
+      '指标：ma7/25 ema21。',
+      '胜率不是最重要的维度。',
+      '趋势的反向不一定是反向的趋势，除非时间空间形态都满足。',
+      '感性可能会错，纪律性第一。',
+      '止损固定，止盈观测两条支撑线(横停时间不超过5单位）。',
+      '延伸机会的反向，限制时间到空间完成形态好(交叉验证)',
+      '不破不立。',
+      '止盈分三种情况，1R/2R/时间止盈(需要提前画线参考阻力支撑情况)',
+    ],
+  },
+];
+
 const PLAYBOOK_SECTIONS = [
   {
     title: '规则',
@@ -2984,6 +3007,11 @@ function clearPlaybookPage() {
   if (container) container.innerHTML = '';
 }
 
+function clearTheoryReservePage() {
+  const container = document.querySelector('#theory-reserve-page .theory-reserve-content');
+  if (container) container.innerHTML = '';
+}
+
 function renderMethodologyBalanceBannerHtml() {
   return [
     '<aside class="methodology-balance" aria-label="生命周期理论">',
@@ -3034,6 +3062,13 @@ function renderPlaybookPage() {
   const container = document.querySelector('#playbook-page .playbook-content');
   if (!container) return;
   container.innerHTML = renderMethodologySectionsHtml(PLAYBOOK_SECTIONS);
+}
+
+function renderTheoryReservePage() {
+  if (!isAuthReady) return;
+  const container = document.querySelector('#theory-reserve-page .theory-reserve-content');
+  if (!container) return;
+  container.innerHTML = renderMethodologySectionsHtml(THEORY_RESERVE_SECTIONS);
 }
 
 let currentStrategyCopyText = '';
@@ -4931,8 +4966,21 @@ function formatCompactDateTimeLabel(d, base = new Date()) {
   return `${date} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** 复制闹钟：固定按开始时间 + 10 小时（与挂单总时长无关） */
+/** 复制闹钟 /「即将结束」提醒：开始时间 + 10 小时（与挂单总时长无关） */
 const ALARM_COPY_OFFSET_HOURS = 10;
+/** 两个倒计时提醒均提前 3 分钟触发，方便提前操作 */
+const ALERT_LEAD_MINUTES = 3;
+const ALERT_LEAD_MS = ALERT_LEAD_MINUTES * 60 * 1000;
+
+function getAlmostEndAlertAt(startAt) {
+  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
+  return new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000 - ALERT_LEAD_MS);
+}
+
+function getForceEndAlertAt(endAt) {
+  if (!(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return null;
+  return new Date(endAt.getTime() - ALERT_LEAD_MS);
+}
 
 /** 凌晨 0–7 点（未到 7:00）的闹钟推迟到当天 7:00；界面倒计时/时间展示不变 */
 function resolveAlarmDateTime(at) {
@@ -4944,9 +4992,8 @@ function resolveAlarmDateTime(at) {
 }
 
 function resolveAlarmCopyDateTime(startAt) {
-  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
-  const alarmAt = new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000);
-  return resolveAlarmDateTime(alarmAt);
+  // 闹钟时间与「即将结束」提醒一致：开始 + 10 小时再提前 3 分钟
+  return resolveAlarmDateTime(getAlmostEndAlertAt(startAt));
 }
 
 function buildAlarmCopyText(name, startAt) {
@@ -4987,13 +5034,13 @@ function isCountdownWithinUrgentWindow(endAt, now = new Date()) {
   return Number.isFinite(diffMs) && diffMs > 0 && diffMs <= COUNTDOWN_URGENT_HOURS * 60 * 60 * 1000;
 }
 
-/** 自开始满 10 小时且尚未强制结束：倒计时红色闪烁 +「即将结束」提醒窗口 */
+/** 自「即将结束」提醒点起、尚未真正到期：倒计时红色闪烁 */
 function isCountdownInAlmostEndWindow(startAt, endAt, now = new Date()) {
-  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return false;
+  const almostAt = getAlmostEndAlertAt(startAt);
+  if (!almostAt) return false;
   if (!(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return false;
-  const almostAtMs = startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000;
   const nowMs = now.getTime();
-  return nowMs >= almostAtMs && nowMs < endAt.getTime();
+  return nowMs >= almostAt.getTime() && nowMs < endAt.getTime();
 }
 
 function getTimeRangeStatusByEndAt(endAt) {
@@ -6135,9 +6182,10 @@ function enqueueExpireAlert({ key, name, phrase, desc } = {}) {
 function enqueueAlmostEndAlert(el, endAt) {
   if (resolveExpireAlertOutcomeAssigned(el)) return;
   const startAt = parseDateValue(el?.getAttribute('data-start-at'));
-  if (!startAt || !(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return;
-  const almostAt = new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000);
+  const almostAt = getAlmostEndAlertAt(startAt);
+  if (!almostAt || !(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return;
   const nowMs = Date.now();
+  // 开始 + 10 小时再提前 3 分钟；真正到期前可触发
   if (nowMs < almostAt.getTime() || nowMs >= endAt.getTime()) return;
   const id = resolveExpireAlertKey(el, endAt);
   const label = resolveExpireAlertLabel(el);
@@ -6145,7 +6193,22 @@ function enqueueAlmostEndAlert(el, endAt) {
     key: `almost:${id}`,
     name: label,
     phrase: buildAlmostEndAlertPhrase(label),
-    desc: '已过 10 小时，请注意周期即将结束。',
+    desc: '距 10 小时节点还有约 3 分钟，请提前处理。',
+  });
+}
+
+function enqueueForceEndAlert(el, endAt) {
+  if (resolveExpireAlertOutcomeAssigned(el)) return;
+  const forceAt = getForceEndAlertAt(endAt);
+  if (!forceAt) return;
+  if (Date.now() < forceAt.getTime()) return;
+  const id = resolveExpireAlertKey(el, endAt);
+  const label = resolveExpireAlertLabel(el);
+  enqueueExpireAlert({
+    key: id,
+    name: label,
+    phrase: buildExpireAlertPhrase(label),
+    desc: '距强制结束还有约 3 分钟，请提前处理。',
   });
 }
 
@@ -6157,11 +6220,9 @@ function updateAdminCountdowns() {
     if (!endAt || getTimeRangeStatusByEndAt(endAt) === 'ended') {
       const item = el.closest('.admin-item');
       const headRight = item?.querySelector('.admin-item__head-right');
-      if (!resolveExpireAlertOutcomeAssigned(el)) {
-        enqueueExpireAlert({
-          key: resolveExpireAlertKey(el, endAt),
-          name: resolveExpireAlertLabel(el),
-        });
+      // 真正到期时再兜底一次强制结束提醒（若提前 3 分钟已播过则跳过）
+      if (endAt && !resolveExpireAlertOutcomeAssigned(el)) {
+        enqueueForceEndAlert(el, endAt);
       }
       container?.remove();
       if (headRight && !headRight.childElementCount) headRight.remove();
@@ -6175,6 +6236,7 @@ function updateAdminCountdowns() {
       return;
     }
     enqueueAlmostEndAlert(el, endAt);
+    enqueueForceEndAlert(el, endAt);
     const nextLabel = formatCountdownTo(endAt, now);
     if (el.textContent !== nextLabel) {
       el.textContent = nextLabel;
@@ -7254,6 +7316,7 @@ function setPage(mode, options = {}) {
   const stats = document.getElementById('stats-page');
   const winrate = document.getElementById('winrate-page');
   const methodology = document.getElementById('methodology-page');
+  const theoryReserve = document.getElementById('theory-reserve-page');
   const playbook = document.getElementById('playbook-page');
   const cases = document.getElementById('cases-page');
   const observations = document.getElementById('observations-page');
@@ -7262,10 +7325,11 @@ function setPage(mode, options = {}) {
   const btnStats = document.getElementById('btn-tab-stats');
   const btnWinrate = document.getElementById('btn-tab-winrate');
   const btnMethodology = document.getElementById('btn-tab-methodology');
+  const btnTheoryReserve = document.getElementById('btn-tab-theory-reserve');
   const btnPlaybook = document.getElementById('btn-tab-playbook');
   const btnCases = document.getElementById('btn-tab-cases');
   const btnObservations = document.getElementById('btn-tab-observations');
-  if (!front || !admin || !stats || !winrate || !methodology || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnPlaybook || !btnCases || !btnObservations) return;
+  if (!front || !admin || !stats || !winrate || !methodology || !theoryReserve || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnPlaybook || !btnCases || !btnObservations) return;
 
   // 兼容旧入口：trend / assist 都归入前台
   let requestedMode = mode;
@@ -7275,7 +7339,7 @@ function setPage(mode, options = {}) {
     requestedFrontMode = FRONT_MODE_TREND;
   }
 
-  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'playbook', 'cases', 'observations', 'front'];
+  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'playbook', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
   const wasEditing = Boolean(editingStrategyId);
@@ -7283,6 +7347,7 @@ function setPage(mode, options = {}) {
   const toStats = normalizedMode === 'stats';
   const toWinrate = normalizedMode === 'winrate';
   const toMethodology = normalizedMode === 'methodology';
+  const toTheoryReserve = normalizedMode === 'theory-reserve';
   const toPlaybook = normalizedMode === 'playbook';
   const toCases = normalizedMode === 'cases';
   const toObservations = normalizedMode === 'observations';
@@ -7296,6 +7361,7 @@ function setPage(mode, options = {}) {
   stats.hidden = !toStats;
   winrate.hidden = !toWinrate;
   methodology.hidden = !toMethodology;
+  theoryReserve.hidden = !toTheoryReserve;
   playbook.hidden = !toPlaybook;
   cases.hidden = !toCases;
   observations.hidden = !toObservations;
@@ -7310,12 +7376,13 @@ function setPage(mode, options = {}) {
   btnPlaybook.classList.toggle('is-active', toPlaybook);
   btnPlaybook.setAttribute('aria-selected', toPlaybook ? 'true' : 'false');
   btnMethodology.classList.toggle('is-active', toMethodology);
+  btnTheoryReserve.classList.toggle('is-active', toTheoryReserve);
   btnCases.classList.toggle('is-active', toCases);
   btnObservations.classList.toggle('is-active', toObservations);
 
   const moreToggle = document.getElementById('admin-more-toggle');
   if (moreToggle) {
-    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toPlaybook || toCases);
+    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toTheoryReserve || toPlaybook || toCases);
   }
   closeAdminMoreMenu();
 
@@ -7355,6 +7422,12 @@ function setPage(mode, options = {}) {
     resetAssistPage();
     resetAdminPageState();
     renderMethodologyPage();
+  } else if (toTheoryReserve) {
+    pendingAdminFocusId = '';
+    resetFrontPage();
+    resetAssistPage();
+    resetAdminPageState();
+    renderTheoryReservePage();
   } else if (toPlaybook) {
     pendingAdminFocusId = '';
     resetFrontPage();
@@ -7676,6 +7749,8 @@ const btnTabWinrate = document.getElementById('btn-tab-winrate');
 if (btnTabWinrate) btnTabWinrate.addEventListener('click', () => setPage('winrate'));
 const btnTabMethodology = document.getElementById('btn-tab-methodology');
 if (btnTabMethodology) btnTabMethodology.addEventListener('click', () => setPage('methodology'));
+const btnTabTheoryReserve = document.getElementById('btn-tab-theory-reserve');
+if (btnTabTheoryReserve) btnTabTheoryReserve.addEventListener('click', () => setPage('theory-reserve'));
 const btnTabPlaybook = document.getElementById('btn-tab-playbook');
 if (btnTabPlaybook) btnTabPlaybook.addEventListener('click', () => setPage('playbook'));
 const btnTabCases = document.getElementById('btn-tab-cases');
