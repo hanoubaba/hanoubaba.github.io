@@ -5836,9 +5836,9 @@ function buildAdminListItemHtml(row) {
     : '';
   const editTargetRow = resolveEditableStrategyRow(row);
   const editTargetId = String(editTargetRow?.id ?? '').trim();
-  const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode);
   const outcomeAssigned = isOutcomeStatusAssigned(row?.outcomeStatus);
-  // 盈亏已赋值：不再展示倒计时，也不再触发弹框/语音
+  // 盈亏已赋值：隐藏修改，且不再展示倒计时 / 弹框语音
+  const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode && !outcomeAssigned);
   const timeBadge = showTimeMeta && !outcomeAssigned ? getTimeBadgeInfo(endAt) : null;
   const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownInAlmostEndWindow(baseStartAt, endAt)
     ? ' admin-time-status--urgent'
