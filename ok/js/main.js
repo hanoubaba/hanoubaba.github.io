@@ -663,6 +663,11 @@ function getMultiplier() {
   return normalizeKellyRatio(cachedKellyRatio) ?? KELLY_RATIO_DEFAULT;
 }
 
+/** 展示用倍数：游客固定按 1 显示数量/本金 */
+function getDisplayMultiplier() {
+  return isGuestAccount() ? 1 : getMultiplier();
+}
+
 /** name 以 2 结尾：后台单据本金翻倍 */
 function shouldDoubleCapitalByName(rowOrName) {
   const name = typeof rowOrName === 'string' || rowOrName == null
@@ -672,7 +677,7 @@ function shouldDoubleCapitalByName(rowOrName) {
 }
 
 function getAdminTierFixedOpenCost(rowOrName = null) {
-  const base = getTotalCapital() * getMultiplier();
+  const base = getTotalCapital() * getDisplayMultiplier();
   return shouldDoubleCapitalByName(rowOrName) ? base * 2 : base;
 }
 
