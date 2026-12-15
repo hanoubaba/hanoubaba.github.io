@@ -5837,6 +5837,7 @@ function buildAdminListItemHtml(row) {
   const endAt = showCounterTrend ? counterTimeRange?.endAt : baseEndAt;
   const sideLabel = getPositionSideLabel(sideMod);
   const starred = isStrategyStarred(row);
+  const guestReadOnly = isGuestAccount();
   const sideTagHtml = sideLabel
     ? (
       rawId && strategyType.type === 'trend'
@@ -5868,7 +5869,8 @@ function buildAdminListItemHtml(row) {
         }
         : {}),
     }),
-    showCounterTrend
+    // 游客不展示止盈小 / 止盈大 / 止损
+    (showCounterTrend || guestReadOnly)
       ? ''
       : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLabel, {
         stopLossCopyLabel: buildStopLossCopyLabel(
@@ -5900,7 +5902,6 @@ function buildAdminListItemHtml(row) {
   const editTargetRow = resolveEditableStrategyRow(row);
   const editTargetId = String(editTargetRow?.id ?? '').trim();
   const outcomeAssigned = isOutcomeStatusAssigned(row?.outcomeStatus);
-  const guestReadOnly = isGuestAccount();
   // 盈亏已赋值 / 游客：隐藏修改；游客只读后台
   const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode && !outcomeAssigned && !guestReadOnly);
   const timeBadge = showTimeMeta && !outcomeAssigned ? getTimeBadgeInfo(endAt) : null;
