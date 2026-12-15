@@ -196,8 +196,8 @@ function getCurrentTimeSlot(stepMinutes) {
   return formatStartSlotValue(floorDateToStep(new Date(), stepMinutes));
 }
 
-/** 开始时间可选范围：当前格往前 12 小时；不含未来时间段 */
-const START_TIME_LOOKBACK_HOURS = 12;
+/** 开始时间可选范围：当前格往前 10 小时；不含未来时间段 */
+const START_TIME_LOOKBACK_HOURS = 10;
 const BUILTIN_DEFAULT_TIMEFRAME = '4h';
 const DEFAULT_TIMEFRAME_OPTIONS = ['15m', '1h', '4h', '8h', '1d'];
 const DEFAULT_TIMEFRAME_STORAGE_KEY = 'ok_default_timeframe';
@@ -471,8 +471,8 @@ const OPEN_COST_TOTAL_PREMIUM_LEVELS = [500, 1000];
 const TAKE_PROFIT_R_MULTIPLE = 1;
 const BEST_TAKE_PROFIT_R = 4.5;
 const STRATEGY_DURATION_PERIODS = 9;
-/** 追模式（15m）：结束时间 = 开始 + 48 个时间维度周期（12 小时） */
-const STRATEGY_DURATION_PERIODS_15M = 48;
+/** 追模式（15m）：结束时间 = 开始 + 40 个时间维度周期（10 小时） */
+const STRATEGY_DURATION_PERIODS_15M = 40;
 const ASSIST_DURATION_PERIODS = 3;
 const ASSIST_TAKE_PROFIT_MULTIPLE = 2;
 /** 反趋势：挂单档位 = 原策略 1/2/3/5 倍止盈价，止损 = 10 倍止盈价；另展示 10R–100R 价格（无数量） */
@@ -1771,6 +1771,8 @@ const AUTH_STORAGE_KEY = 'ok_supabase_session';
 const AUTH_REFRESH_LEAD_MS = 10 * 60 * 1000;
 const AUTH_ACCESS_TOKEN_SKEW_MS = 2 * 60 * 1000;
 const LOGIN_EMAIL_SUFFIX = '@ok.local';
+/** 游客账号：仅可访问后台管理页（只读） */
+const GUEST_LOGIN_ACCOUNTS = new Set(['youke']);
 const AUTH_ENDPOINT = `${SUPABASE_URL}/auth/v1/token`;
 const STRATEGIES_ENDPOINT = `${SUPABASE_URL}/rest/v1/strategies`;
 const STRATEGY_STATS_ENDPOINT = `${SUPABASE_URL}/rest/v1/rpc/get_strategy_stats`;
@@ -2289,14 +2291,60 @@ function syncAuthSessionFromStorage() {
   }
 }
 
+function parseJwtPayload(token) {
+  try {
+    const part = String(token ?? '').split('.')[1];
+    if (!part) return null;
+    const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+}
+
 function buildAuthSessionFromTokenResponse(data) {
   const expiresIn = Number(data?.expires_in);
+  const emailFromUser = String(data?.user?.email ?? '').trim();
+  const emailFromToken = String(parseJwtPayload(data?.access_token)?.email ?? '').trim();
   return {
     access_token: String(data?.access_token ?? ''),
     refresh_token: String(data?.refresh_token ?? ''),
     expires_at: Date.now() + (Number.isFinite(expiresIn) ? expiresIn : 3600) * 1000,
-    email: String(data?.user?.email ?? ''),
+    // 刷新接口可能不带 user，保留上一份邮箱
+    email: emailFromUser || emailFromToken || String(authSession?.email ?? '').trim(),
   };
+}
+
+function getAuthEmail() {
+  const fromSession = String(authSession?.email ?? '').trim().toLowerCase();
+  if (fromSession) return fromSession;
+  return String(parseJwtPayload(authSession?.access_token)?.email ?? '').trim().toLowerCase();
+}
+
+function getAuthAccountName() {
+  const email = getAuthEmail();
+  if (!email) return '';
+  if (email.endsWith(LOGIN_EMAIL_SUFFIX)) {
+    return email.slice(0, -LOGIN_EMAIL_SUFFIX.length);
+  }
+  return email.split('@')[0] || '';
+}
+
+function isGuestAccount() {
+  return GUEST_LOGIN_ACCOUNTS.has(getAuthAccountName());
+}
+
+function syncGuestAccessUI() {
+  const guest = isGuestAccount();
+  document.body.classList.toggle('guest-mode', guest);
+  const btnFront = document.getElementById('btn-tab-front');
+  const btnStats = document.getElementById('btn-tab-stats');
+  const moreWrap = document.querySelector('.admin-more');
+  if (btnFront) btnFront.hidden = guest;
+  if (btnStats) btnStats.hidden = guest;
+  if (moreWrap) moreWrap.hidden = guest;
+  if (guest) closeAdminMoreMenu();
 }
 
 async function authTokenRequest(grantType, payload) {
@@ -2362,12 +2410,14 @@ function showLoginPage(message = '') {
   const errorEl = document.getElementById('login-error');
   const accountEl = document.getElementById('login-account');
   document.body.classList.add('login-mode');
+  document.body.classList.remove('guest-mode');
   if (loginPage) loginPage.hidden = false;
   if (appRoot) appRoot.hidden = true;
   if (errorEl) errorEl.textContent = message;
   isAuthReady = false;
   clearMethodologyPage();
   clearPlaybookPage();
+  clearTheoryReservePage();
   requestAnimationFrame(() => accountEl?.focus());
 }
 
@@ -2378,6 +2428,7 @@ function showApp() {
   if (loginPage) loginPage.hidden = true;
   if (appRoot) appRoot.hidden = false;
   isAuthReady = true;
+  syncGuestAccessUI();
 }
 
 async function loginWithPassword(email, password) {
@@ -2703,7 +2754,7 @@ function getTimeSlotsByMode(mode) {
   const currentSlot = floorDateToStep(now, stepMinutes);
   const lookbackMs = START_TIME_LOOKBACK_HOURS * 60 * 60 * 1000;
   const maxPastSteps = Math.max(0, Math.floor(lookbackMs / (stepMinutes * 60 * 1000)));
-  // 当前格往前 12 小时内的历史格；未来时间段不进入选项
+  // 当前格往前 10 小时内的历史格；未来时间段不进入选项
   for (let i = maxPastSteps; i >= 0; i -= 1) {
     const at = new Date(currentSlot.getTime() - i * stepMinutes * 60 * 1000);
     if (at.getTime() > now.getTime()) continue;
@@ -3200,6 +3251,10 @@ function applyFrontFormDraft(draft, scope) {
 }
 
 function startEditStrategy(row, { focusId = '' } = {}) {
+  if (isGuestAccount()) {
+    showToast('游客账号仅可查看后台');
+    return;
+  }
   const target = resolveEditableStrategyRow(row) || row;
   const id = String(target?.id ?? '').trim();
   if (!id) return;
@@ -4947,7 +5002,7 @@ function getOutcomeStatusInfo(outcomeStatus) {
 function getStrategyEndAt(row) {
   const startAt = getStrategyStartAt(row);
   const unitMin = Number(row?.timeframeMinutes) || getTimeframeMinutes(row?.timeframe);
-  // 追模式（15m）：展示/筛选统一按开始 + 48 个时间维度周期（12 小时；兼容旧单 expires_at）
+  // 追模式（15m）：展示/筛选统一按开始 + 40 个时间维度周期（10 小时；兼容旧单 expires_at）
   if (isChaseStrategyRow(row) && startAt && Number.isFinite(unitMin) && unitMin > 0) {
     return new Date(startAt.getTime() + unitMin * STRATEGY_DURATION_PERIODS_15M * 60 * 1000);
   }
@@ -4968,18 +5023,13 @@ function formatCompactDateTimeLabel(d, base = new Date()) {
 
 /** 复制闹钟 /「即将结束」提醒：开始时间 + 10 小时（与挂单总时长无关） */
 const ALARM_COPY_OFFSET_HOURS = 10;
-/** 两个倒计时提醒均提前 3 分钟触发，方便提前操作 */
+/** 「即将结束」提醒提前 3 分钟触发，方便提前操作 */
 const ALERT_LEAD_MINUTES = 3;
 const ALERT_LEAD_MS = ALERT_LEAD_MINUTES * 60 * 1000;
 
 function getAlmostEndAlertAt(startAt) {
   if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
   return new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000 - ALERT_LEAD_MS);
-}
-
-function getForceEndAlertAt(endAt) {
-  if (!(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return null;
-  return new Date(endAt.getTime() - ALERT_LEAD_MS);
 }
 
 /** 凌晨 0–7 点（未到 7:00）的闹钟推迟到当天 7:00；界面倒计时/时间展示不变 */
@@ -5319,6 +5369,10 @@ function updateHeaderClearButton() {
 }
 
 function enterAdminSelectionMode() {
+  if (isGuestAccount()) {
+    showToast('游客账号仅可查看后台');
+    return;
+  }
   isAdminSelectionMode = true;
   renderAdminList().catch(() => updateAdminSelectionControls());
 }
@@ -5419,6 +5473,10 @@ function selectOutcomeStatusInPicker(outcomeStatus) {
 }
 
 function openOutcomeStatusPicker(id, currentStatus) {
+  if (isGuestAccount()) {
+    showToast('游客账号仅可查看后台');
+    return;
+  }
   const picker = document.getElementById('status-picker');
   if (!picker || !id) return;
   pendingOutcomeStatusRecordId = id;
@@ -5837,8 +5895,9 @@ function buildAdminListItemHtml(row) {
   const editTargetRow = resolveEditableStrategyRow(row);
   const editTargetId = String(editTargetRow?.id ?? '').trim();
   const outcomeAssigned = isOutcomeStatusAssigned(row?.outcomeStatus);
-  // 盈亏已赋值：隐藏修改，且不再展示倒计时 / 弹框语音
-  const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode && !outcomeAssigned);
+  const guestReadOnly = isGuestAccount();
+  // 盈亏已赋值 / 游客：隐藏修改；游客只读后台
+  const canShowEdit = Boolean(editTargetId && !isAdminSelectionMode && !outcomeAssigned && !guestReadOnly);
   const timeBadge = showTimeMeta && !outcomeAssigned ? getTimeBadgeInfo(endAt) : null;
   const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownInAlmostEndWindow(baseStartAt, endAt)
     ? ' admin-time-status--urgent'
@@ -5907,6 +5966,14 @@ function buildAdminListItemHtml(row) {
           ? (() => {
             const outcomeInfo = getOutcomeStatusInfo(row?.outcomeStatus);
             const outcomeStatus = normalizeOutcomeStatus(row?.outcomeStatus);
+            if (guestReadOnly) {
+              return [
+                `<span class="admin-outcome-btn admin-outcome-btn--${outcomeInfo.type}"`,
+                ` aria-label="盈利状态 ${outcomeInfo.label}">`,
+                escapeHtml(outcomeInfo.label),
+                '</span>',
+              ].join('');
+            }
             return [
               '<button type="button"',
               ` class="admin-outcome-btn admin-outcome-btn--${outcomeInfo.type}"`,
@@ -5957,8 +6024,6 @@ const expireAlertQueue = [];
 let expireAlertOpen = false;
 let expireAlertAudioUnlocked = false;
 let expireKeepAliveAudio = null;
-let expireSpeechToken = 0;
-const EXPIRE_SPEECH_REPEAT = 3;
 const EXPIRE_SILENT_AUDIO_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
 
 function resolveExpireAlertLabel(el) {
@@ -5995,56 +6060,9 @@ function resolveExpireAlertOutcomeAssigned(el) {
   return false;
 }
 
-function buildExpireAlertPhrase(name) {
-  const label = String(name ?? '').trim() || '有单据';
-  return `${label} 周期强制结束`;
-}
-
 function buildAlmostEndAlertPhrase(name) {
   const label = String(name ?? '').trim() || '有单据';
   return `${label} 周期即将结束`;
-}
-
-function pickExpireSpeechVoice() {
-  if (!('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices?.() || [];
-  return voices.find((voice) => /^zh(-|_)/i.test(voice.lang))
-    || voices.find((voice) => /chinese|中文/i.test(voice.name))
-    || null;
-}
-
-function speakExpireAlert(phrase) {
-  if (!('speechSynthesis' in window)) return;
-  const text = String(phrase ?? '').trim();
-  if (!text) return;
-  const token = ++expireSpeechToken;
-  try {
-    window.speechSynthesis.cancel();
-  } catch (_) {}
-
-  const speakOnce = (remaining) => {
-    if (token !== expireSpeechToken || remaining <= 0) return;
-    try {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'zh-CN';
-      utter.rate = 1;
-      utter.pitch = 1;
-      utter.volume = 1;
-      const voice = pickExpireSpeechVoice();
-      if (voice) utter.voice = voice;
-      utter.onend = () => {
-        if (token !== expireSpeechToken) return;
-        speakOnce(remaining - 1);
-      };
-      utter.onerror = () => {
-        // 出错则停止本轮重复，避免一直重试
-      };
-      window.speechSynthesis.speak(utter);
-    } catch (_) {
-      // 部分机型在后台会拒绝播报，忽略即可
-    }
-  };
-  speakOnce(EXPIRE_SPEECH_REPEAT);
 }
 
 function showExpireNotification(phrase) {
@@ -6064,16 +6082,14 @@ function showExpireNotification(phrase) {
       notification.close();
     };
   } catch (_) {
-    // 通知失败时仍依赖语音/弹框
+    // 通知失败时仍依赖弹框
   }
 }
 
 function announceExpireAlert(phrase) {
   const text = String(phrase ?? '').trim();
   if (!text) return;
-  // 新播报会取消上一轮，仅播当前文案 3 次
-  speakExpireAlert(text);
-  // 切后台时页面语音可能被挂起，同步发系统通知兜底（同 tag 会被最后一次覆盖）
+  // 仅弹框提醒；切后台时用系统通知兜底
   if (document.hidden) showExpireNotification(text);
 }
 
@@ -6118,17 +6134,6 @@ function unlockExpireAlertAudio() {
     return;
   }
   expireAlertAudioUnlocked = true;
-  if ('speechSynthesis' in window) {
-    try {
-      window.speechSynthesis.getVoices();
-      // 用极短静音 utterance 解锁部分安卓机型的语音引擎
-      const warm = new SpeechSynthesisUtterance(' ');
-      warm.volume = 0;
-      warm.lang = 'zh-CN';
-      window.speechSynthesis.speak(warm);
-      window.speechSynthesis.cancel();
-    } catch (_) {}
-  }
   if ('Notification' in window && Notification.permission === 'default') {
     Notification.requestPermission().catch(() => {});
   }
@@ -6150,8 +6155,8 @@ function openExpireAlert({ name, phrase, desc } = {}) {
   const descEl = document.getElementById('expire-alert-desc');
   if (!alertEl || !titleEl || !descEl) return;
   const label = String(name ?? '').trim() || '有单据';
-  titleEl.textContent = String(phrase ?? '').trim() || buildExpireAlertPhrase(label);
-  descEl.textContent = String(desc ?? '').trim() || '倒计时已结束，请及时处理。';
+  titleEl.textContent = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase(label);
+  descEl.textContent = String(desc ?? '').trim() || '距 10 小时节点还有约 3 分钟，请提前处理。';
   expireAlertOpen = true;
   alertEl.hidden = false;
 }
@@ -6168,9 +6173,9 @@ function enqueueExpireAlert({ key, name, phrase, desc } = {}) {
   if (!alertKey || expireAlertShownKeys.has(alertKey)) return;
   expireAlertShownKeys.add(alertKey);
   const label = String(name ?? '').trim() || '有单据';
-  const nextPhrase = String(phrase ?? '').trim() || buildExpireAlertPhrase(label);
-  const nextDesc = String(desc ?? '').trim() || '倒计时已结束，请及时处理。';
-  // 多个同时结束：只保留最后一个弹框与播报
+  const nextPhrase = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase(label);
+  const nextDesc = String(desc ?? '').trim() || '距 10 小时节点还有约 3 分钟，请提前处理。';
+  // 多个同时提醒：只保留最后一个弹框
   expireAlertQueue.length = 0;
   expireAlertQueue.push({ name: label, phrase: nextPhrase, desc: nextDesc });
   announceExpireAlert(nextPhrase);
@@ -6197,21 +6202,6 @@ function enqueueAlmostEndAlert(el, endAt) {
   });
 }
 
-function enqueueForceEndAlert(el, endAt) {
-  if (resolveExpireAlertOutcomeAssigned(el)) return;
-  const forceAt = getForceEndAlertAt(endAt);
-  if (!forceAt) return;
-  if (Date.now() < forceAt.getTime()) return;
-  const id = resolveExpireAlertKey(el, endAt);
-  const label = resolveExpireAlertLabel(el);
-  enqueueExpireAlert({
-    key: id,
-    name: label,
-    phrase: buildExpireAlertPhrase(label),
-    desc: '距强制结束还有约 3 分钟，请提前处理。',
-  });
-}
-
 function updateAdminCountdowns() {
   const now = new Date();
   document.querySelectorAll('.admin-time-status__value[data-time-status="active"]').forEach((el) => {
@@ -6220,10 +6210,6 @@ function updateAdminCountdowns() {
     if (!endAt || getTimeRangeStatusByEndAt(endAt) === 'ended') {
       const item = el.closest('.admin-item');
       const headRight = item?.querySelector('.admin-item__head-right');
-      // 真正到期时再兜底一次强制结束提醒（若提前 3 分钟已播过则跳过）
-      if (endAt && !resolveExpireAlertOutcomeAssigned(el)) {
-        enqueueForceEndAlert(el, endAt);
-      }
       container?.remove();
       if (headRight && !headRight.childElementCount) headRight.remove();
       return;
@@ -6236,7 +6222,6 @@ function updateAdminCountdowns() {
       return;
     }
     enqueueAlmostEndAlert(el, endAt);
-    enqueueForceEndAlert(el, endAt);
     const nextLabel = formatCountdownTo(endAt, now);
     if (el.textContent !== nextLabel) {
       el.textContent = nextLabel;
@@ -6256,7 +6241,7 @@ function updateAdminCountdowns() {
 let adminCountdownTimer = null;
 
 function syncAdminCountdownTimer() {
-  // 切后台也继续跑，才能在安卓后台触发语音/通知
+  // 切后台也继续跑，才能在安卓后台触发到期弹框/通知
   const shouldRun = currentPage === 'admin' || currentPage === 'observations';
   if (shouldRun && !adminCountdownTimer) {
     updateAdminCountdowns();
@@ -7339,6 +7324,13 @@ function setPage(mode, options = {}) {
     requestedFrontMode = FRONT_MODE_TREND;
   }
 
+  // 游客仅允许后台管理
+  syncGuestAccessUI();
+  if (isGuestAccount()) {
+    requestedMode = 'admin';
+    requestedFrontMode = null;
+  }
+
   const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'playbook', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
@@ -8056,17 +8048,12 @@ if (expireAlertOkBtn) {
   });
 }
 
-// 安卓需先有用户手势才能语音播报 / 后台保活
+// 安卓需先有用户手势才能后台保活 / 申请通知权限
 ['pointerdown', 'touchstart', 'click'].forEach((eventName) => {
   document.addEventListener(eventName, () => {
     unlockExpireAlertAudio();
   }, { passive: true, once: false });
 });
-if ('speechSynthesis' in window) {
-  window.speechSynthesis.addEventListener?.('voiceschanged', () => {
-    pickExpireSpeechVoice();
-  });
-}
 
 document.addEventListener('keydown', (e) => {
   const expireAlert = document.getElementById('expire-alert');

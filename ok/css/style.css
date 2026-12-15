@@ -421,6 +421,13 @@ body.login-mode {
   display: none !important;
 }
 
+/* 游客：仅保留后台管理入口 */
+body.guest-mode #btn-tab-front,
+body.guest-mode #btn-tab-stats,
+body.guest-mode .admin-more {
+  display: none !important;
+}
+
 #front-page,
 #front-trend-panel {
   display: contents;
@@ -1528,6 +1535,10 @@ button.admin-time-status__tag:focus-visible {
   color: var(--primary-strong);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+span.admin-outcome-btn {
+  cursor: default;
 }
 
 .admin-outcome-btn--profit {
