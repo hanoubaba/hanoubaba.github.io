@@ -4785,7 +4785,7 @@ function buildStrategiesQuery(filterValue = 'all') {
   const filter = normalizeAdminTimeFilter(filterValue);
   const params = ['select=*', 'order=created_at.desc'];
   if (filter === 'active') {
-    // 进行中：星标 + 时间范围内，展示层过滤（此处拉全量）
+    // 进行中：时间范围内，展示层过滤（此处拉全量）
   } else if (filter === 'dueToday') {
     const { start, end } = getLocalDayRange();
     params.push(`expires_at=gte.${encodeURIComponent(start.toISOString())}`);
@@ -5151,11 +5151,6 @@ function isStrategyDueToday(row) {
   return status === 'pending';
 }
 
-/** 星标进行中：以后端 starred 字段为准（实心=选中，多端同步） */
-function isStrategyStarred(row) {
-  return row?.starred === true;
-}
-
 /** 时间进行中：当前落在开始—截止区间内（无开始时仅看未到期） */
 function isStrategyTimeActive(row, now = new Date()) {
   const endAt = getStrategyEndAt(row);
@@ -5167,9 +5162,9 @@ function isStrategyTimeActive(row, now = new Date()) {
   return true;
 }
 
-/** 进行中 tab：星标 或 时间范围内进行中 */
+/** 进行中 tab：时间范围内进行中 */
 function isStrategyActiveForAdminFilter(row) {
-  return isStrategyStarred(row) || isStrategyTimeActive(row);
+  return isStrategyTimeActive(row);
 }
 
 function filterRowsByAdminTimeFilter(rows) {
@@ -5630,73 +5625,6 @@ function getAdminCurrentModeTagHtml(row) {
   ].join('');
 }
 
-/** 实心星仅在已标记时展示；切换由做多/做空按钮触发 */
-function renderAdminStarBadgeHtml(starred) {
-  if (!starred) return '';
-  return '<span class="admin-item__star is-on" aria-label="进行中" title="进行中">★</span>';
-}
-
-function renderAdminSideStarToggleHtml(strategyId, sideMod, sideLabel, starred) {
-  const id = escapeHtml(String(strategyId ?? '').trim());
-  const label = escapeHtml(String(sideLabel ?? '').trim());
-  if (!id || !label) return '';
-  const on = Boolean(starred);
-  return [
-    '<button type="button"',
-    ` class="admin-item__side admin-item__side--${escapeHtml(sideMod)} admin-item__side--star-toggle"`,
-    ` data-star-toggle data-id="${id}"`,
-    ` aria-pressed="${on ? 'true' : 'false'}"`,
-    ` title="${on ? '取消进行中标记' : '标记为进行中'}"`,
-    ` aria-label="${on ? `取消进行中（${label}）` : `标记进行中（${label}）`}"`,
-    '>',
-    label,
-    '</button>',
-  ].join('');
-}
-
-const togglingStarIds = new Set();
-
-async function updateStrategyStarred(id, starred) {
-  const encodedId = encodeURIComponent(id);
-  const res = await supabaseFetch(`${STRATEGIES_ENDPOINT}?id=eq.${encodedId}`, {
-    method: 'PATCH',
-    headers: getSupabaseHeaders({ Prefer: 'return=minimal' }),
-    body: JSON.stringify({ starred: Boolean(starred) }),
-  });
-  if (!res.ok) throw new Error(await res.text());
-}
-
-async function toggleStrategyStarred(id) {
-  const rawId = String(id ?? '').trim();
-  if (!rawId || togglingStarIds.has(rawId)) return;
-  const row = latestAdminRows.find((item) => String(item?.id ?? '').trim() === rawId);
-  if (!row || getAdminStrategyTypeInfo(row).type !== 'trend') return;
-
-  const prevStarred = row.starred === true;
-  const nextStarred = !prevStarred;
-  togglingStarIds.add(rawId);
-  latestAdminRows = latestAdminRows.map((item) => (
-    String(item?.id ?? '').trim() === rawId
-      ? { ...item, starred: nextStarred }
-      : item
-  ));
-  renderAdminListItems();
-  try {
-    await updateStrategyStarred(rawId, nextStarred);
-  } catch (err) {
-    latestAdminRows = latestAdminRows.map((item) => (
-      String(item?.id ?? '').trim() === rawId
-        ? { ...item, starred: prevStarred }
-        : item
-    ));
-    renderAdminListItems();
-    showToast('星标同步失败');
-    console.error('[star-toggle]', err);
-  } finally {
-    togglingStarIds.delete(rawId);
-  }
-}
-
 function buildAdminTitleHtml(row, titleHtml, rawId) {
   const id = String(rawId ?? '').trim();
   const type = getAdminStrategyTypeInfo(row).type;
@@ -5836,14 +5764,9 @@ function buildAdminListItemHtml(row) {
   const startAt = showCounterTrend ? counterTimeRange?.startAt : baseStartAt;
   const endAt = showCounterTrend ? counterTimeRange?.endAt : baseEndAt;
   const sideLabel = getPositionSideLabel(sideMod);
-  const starred = isStrategyStarred(row);
   const guestReadOnly = isGuestAccount();
   const sideTagHtml = sideLabel
-    ? (
-      rawId && strategyType.type === 'trend'
-        ? renderAdminSideStarToggleHtml(rawId, sideMod, sideLabel, starred)
-        : `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="${sideLabel}">${sideLabel}</span>`
-    )
+    ? `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="${sideLabel}">${sideLabel}</span>`
     : '';
   const tableBodyHtml = [
     renderAdminConcessionsHtml(concessions, stopLabel, {
@@ -5934,17 +5857,12 @@ function buildAdminListItemHtml(row) {
   const timeframeTagHtml = strategyType.type === 'trend'
     ? getTimeframeTagHtml(row?.timeframe)
     : '';
-  const starHtml = rawId && strategyType.type === 'trend'
-    ? renderAdminStarBadgeHtml(starred)
-    : '';
   const titleGroupHtml = [
     '<div class="admin-item__title-wrap">',
     buildAdminTitleHtml(row, title, rawId),
     sideTagHtml,
     timeframeTagHtml,
     currentModeTagHtml,
-    // 星标默认隐藏；点击做多/做空切换显示（实心=进行中）
-    starHtml,
     '</div>',
   ].join('');
   const headRightInner = timeBadgeHtml;
@@ -7942,17 +7860,6 @@ if (adminListEl) {
   adminListEl.addEventListener('click', async (e) => {
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (!target) return;
-
-    const starBtn = target.closest('[data-star-toggle]');
-    if (starBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (isAdminSelectionMode || isDeletingStrategies) return;
-      const id = String(starBtn.getAttribute('data-id') ?? '').trim();
-      if (!id) return;
-      toggleStrategyStarred(id).catch(() => {});
-      return;
-    }
 
     const copyBtn = target.closest('.admin-copy-value, .admin-time-status__value[data-copy-text]');
     if (copyBtn) {
