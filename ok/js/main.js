@@ -996,6 +996,59 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
   return applyDatasetQuantityFormat(concessions.map((item) => ({ ...item })), rawQtys);
 }
 
+/** 平衡点：止损与止盈大的中间价；数量按 50% 仓位 */
+const BALANCE_POINT_CAPITAL_FACTOR = 0.5;
+
+function getAdminBalanceTakeProfitPrice(row, { assist = false } = {}) {
+  if (assist) {
+    const from = toNumber(row?.inputPrice ?? row?.stopLossPrice);
+    const to = toNumber(row?.inputStopLoss);
+    return calcAssistTakeProfitPrice(from, to, ASSIST_TAKE_PROFIT_MULTIPLE);
+  }
+  const storedTp = toNumber(row?.takeProfitPrice);
+  if (isTierAssistRecord(row) && storedTp != null) return storedTp;
+  const entry = toNumber(row?.entryPrice);
+  const stop = toNumber(row?.stopLossPrice);
+  if (entry == null || stop == null || entry === stop) return storedTp;
+  const tpR = isChaseStrategyRow(row) ? getChaseTakeProfitLargeR(row) : BEST_TAKE_PROFIT_R;
+  return calcTakeProfit(entry, stop, tpR);
+}
+
+function appendAdminBalancePointConcession(concessions, row, {
+  stopLoss = null,
+  takeProfitPrice = null,
+  capital = null,
+  decimalPlaces = 0,
+} = {}) {
+  const list = Array.isArray(concessions) ? concessions.filter((item) => !item?.isBalancePoint) : [];
+  const stop = toNumber(stopLoss);
+  const tp = toNumber(takeProfitPrice);
+  const tierCost = Number(capital ?? getAdminTierFixedOpenCost(row));
+  if (stop == null || tp == null || !(tierCost > 0) || stop === tp) return list;
+  const mid = clampPriceAtZero((stop + tp) / 2);
+  if (mid == null || mid === stop) return list;
+  const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
+  const qty = calcQuantityByRisk(tierCost * BALANCE_POINT_CAPITAL_FACTOR, mid, stop);
+  if (qty == null || !(qty > 0)) return list;
+  const next = [
+    ...list,
+    {
+      rate: -9.99,
+      display: true,
+      isBalancePoint: true,
+      rateLabel: '平衡点',
+      price: formatTrimmedFixedDecimals(mid, decimals),
+      quantity: '',
+    },
+  ];
+  const rawQtys = next.map((item) => {
+    if (item.isBalancePoint) return qty;
+    const n = toNumber(String(item.quantity ?? '').replace(/,/g, ''));
+    return n != null && n > 0 ? n : null;
+  });
+  return applyDatasetQuantityFormat(next.map((item) => ({ ...item })), rawQtys);
+}
+
 function getTrendPositionSide(rowOrSide) {
   if (rowOrSide === 'short' || rowOrSide === 'long') return rowOrSide;
   const side = String(rowOrSide?.positionSide ?? '').trim();
@@ -4187,7 +4240,7 @@ function renderConcessionsHtml({
   items,
   stopLabel,
   stopHeaderLabel = '止损价格',
-  rateHeaderLabel = '让利',
+  rateHeaderLabel = '档位',
   rateHeaderSuffixHtml = '',
   priceHeaderLabel = '价格',
   qtyHeaderPrefixHtml = '',
@@ -4222,10 +4275,14 @@ function renderConcessionsHtml({
     displayItems = sortConcessionItemsCapitalDesc(displayItems);
   }
   if (reversePriceQty) displayItems = reverseConcessionPriceQty(displayItems);
+  displayItems = [
+    ...displayItems.filter((item) => !item?.isBalancePoint),
+    ...displayItems.filter((item) => item?.isBalancePoint),
+  ];
   if (!displayItems.length) return '';
   const stop = escapeHtml(String(stopLabel ?? '').trim() || '—');
   const stopHeader = escapeHtml(String(stopHeaderLabel ?? '').trim() || '止损价格');
-  const rateHeader = escapeHtml(String(rateHeaderLabel ?? '').trim() || '让利');
+  const rateHeader = escapeHtml(String(rateHeaderLabel ?? '').trim() || '档位');
   const rowClass = `${prefix}-concession`;
   const rateFormatter = assistLabels
     ? (rate) => getAssistTierLabel(rate)
@@ -4322,7 +4379,7 @@ function renderConcessionsHtml({
     : (qtyPrefixHtml ? `${qtyPrefixHtml}数量` : '数量');
 
   return [
-    `<div class="${wrapper}" aria-label="${assistLabels ? '顺势而为位置' : '让利档位'}">`,
+    `<div class="${wrapper}" aria-label="${assistLabels ? '顺势而为位置' : '档位'}">`,
     `<div class="${rowClass} ${rowClass}--head">`,
     `<span class="${rowClass}__rate">${rateHeaderInner}</span>`,
     `<span class="${rowClass}__price">${priceHeaderInner}</span>`,
@@ -5750,6 +5807,17 @@ function buildAdminListItemHtml(row) {
         priceDecimalPlaces,
       );
     }
+  }
+  if (!showCounterTrend) {
+    const balanceStop = isAssistLikeStrategy
+      ? (row?.inputPrice ?? row?.stopLossPrice)
+      : row?.stopLossPrice;
+    concessions = appendAdminBalancePointConcession(concessions, row, {
+      stopLoss: balanceStop,
+      takeProfitPrice: getAdminBalanceTakeProfitPrice(row, { assist: isAssistLikeStrategy }),
+      capital: isAssistLikeStrategy ? getAssistDisplayTierOpenCost(row) : getAdminTierFixedOpenCost(row),
+      decimalPlaces: priceDecimalPlaces,
+    });
   }
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
