@@ -319,19 +319,19 @@ const CONCESSION_RATES_BASIC = [
 ];
 /**
  * 追模式做空档位：20% / -20% / -50%
- * 资金比例 6:3:1
+ * 资金比例：20% 档 100%，其余仍为 30% / 10%
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 /**
  * 追模式做多档位：20% / -20% / -50%
- * 资金比例 6:3:1
+ * 资金比例：20% 档 100%，其余仍为 30% / 10%
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
@@ -403,7 +403,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（资金比例均为 6:3:1） */
+/** 追模式：做多 / 做空各自固定档位（20% 档 100% 仓位） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
