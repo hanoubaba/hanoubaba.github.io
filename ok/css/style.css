@@ -4272,6 +4272,40 @@ span.admin-outcome-btn {
   margin-top: 0;
 }
 
+.winrate-toolbar {
+  display: flex;
+  justify-content: center;
+  margin: -8px 0 18px;
+}
+
+.winrate-export-btn {
+  width: 100%;
+  max-width: 280px;
+  border: none;
+  border-radius: 12px;
+  padding: 10px 16px;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(180deg, var(--primary), var(--primary-strong));
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.28);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.winrate-export-btn:active {
+  transform: translateY(1px);
+}
+
+.winrate-export-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .stats-recent-10 {
   display: flex;
   flex-direction: column;

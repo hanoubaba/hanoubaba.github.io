@@ -502,6 +502,8 @@ const ASSIST_TIER_RATES_LEGACY_10_TO_100 = Array.from({ length: 10 }, (_, index)
 const ASSIST_TIER_RATES_LEGACY_20_TO_100 = Array.from({ length: 9 }, (_, index) => (index + 2) / 10);
 const ASSIST_TITLE_SUFFIX = ' (顺势而为)';
 const TIER_ASSIST_TITLE_SUFFIX = ' (趋势辅助)';
+/** 前台不再填写名称；库表仍要求 strategy_name，新建单据写入默认值 */
+const DEFAULT_STRATEGY_NAME = 'btm';
 /** 趋势辅助：与趋势立项同为 5 档，每档固定本金 */
 const TIER_ASSIST_RATES = [
   { rate: 0.5, label: '50%（手动）', costShare: 1 / 2 },
@@ -3266,11 +3268,17 @@ function getStrategyDescription(scope = getFrontFormScope()) {
   return '';
 }
 
+function getSubmitStrategyName() {
+  if (editingStrategyId && editingStrategyPreserve) {
+    const preserved = String(editingStrategyPreserve.strategyName ?? '').trim();
+    if (preserved) return preserved;
+  }
+  return DEFAULT_STRATEGY_NAME;
+}
+
 function populateTrendFormFromRow(row) {
-  const nameEl = document.getElementById('name-input');
   const openEl = document.getElementById('open-price-input');
   const stopEl = document.getElementById('stop-price-input');
-  if (nameEl) nameEl.value = String(row?.strategyName ?? '').trim();
   if (openEl) openEl.value = String(row?.inputPrice ?? '').trim();
   if (stopEl) stopEl.value = String(row?.inputStopLoss ?? '').trim();
   setFrontTimeframeMode(row?.timeframe || getConfiguredDefaultTimeframe(), { refresh: false, scope: 'trend' });
@@ -3280,11 +3288,9 @@ function populateTrendFormFromRow(row) {
 }
 
 function populateAssistFormFromRow(row) {
-  const nameEl = document.getElementById('assist-name-input');
   const descEl = document.getElementById('assist-desc-input');
   const fromEl = document.getElementById('assist-from-input');
   const toEl = document.getElementById('assist-to-input');
-  if (nameEl) nameEl.value = String(row?.strategyName ?? '').trim();
   if (descEl) descEl.value = String(row?.description ?? '').trim();
   if (fromEl) fromEl.value = String(row?.inputPrice ?? '').trim();
   if (toEl) toEl.value = String(row?.inputStopLoss ?? '').trim();
@@ -3298,7 +3304,6 @@ function readFrontFormDraft(scope) {
   const isAssist = scope === 'assist';
   const { sel } = getStartTimeFieldEls(isAssist ? 'assist' : 'trend');
   return {
-    name: String(document.getElementById(isAssist ? 'assist-name-input' : 'name-input')?.value ?? ''),
     timeframe: getTimeframeMode(isAssist ? 'assist' : 'trend'),
     startTime: String(sel?.value ?? '').trim(),
     startTimePicked: isStartTimeUserPicked(isAssist ? 'assist' : 'trend'),
@@ -3309,10 +3314,8 @@ function readFrontFormDraft(scope) {
 
 function applyFrontFormDraft(draft, scope) {
   const isAssist = scope === 'assist';
-  const nameEl = document.getElementById(isAssist ? 'assist-name-input' : 'name-input');
   const priceAEl = document.getElementById(isAssist ? 'assist-from-input' : 'open-price-input');
   const priceBEl = document.getElementById(isAssist ? 'assist-to-input' : 'stop-price-input');
-  if (nameEl) nameEl.value = draft.name ?? '';
   if (priceAEl) priceAEl.value = draft.priceA ?? '';
   if (priceBEl) priceBEl.value = draft.priceB ?? '';
   setFrontTimeframeMode(
@@ -3359,6 +3362,7 @@ function startEditStrategy(row, { focusId = '' } = {}) {
     viewMode: coerceSupportedViewMode(target?.viewMode),
     viewState: target?.viewState,
     description: target?.description,
+    strategyName: target?.strategyName,
     starred: target?.starred === true,
   };
 
@@ -3412,9 +3416,8 @@ function formatAdminCardTitlePlain(name) {
   return formatStrategyCardTitle(name);
 }
 
-function buildStrategyCopyText({ name, price, quantity, takeProfit, stopLoss }) {
+function buildStrategyCopyText({ price, quantity, takeProfit, stopLoss }) {
   return [
-    formatStrategyCardTitle(name),
     `开始价格：${String(price ?? '').trim()}`,
     `数量：${String(quantity ?? '').trim()}`,
     `止盈：${String(takeProfit ?? '').trim()}`,
@@ -4486,10 +4489,8 @@ function buildTrendFollowingStrategy(open, stop, startTimeValue, startTimeLabel,
   const tp = calcTakeProfit(adjustedOpen, stop, TAKE_PROFIT_R_MULTIPLE);
   const tpDecimals = Math.max(0, priceDecimalPlaces);
 
-  const nameEl = document.getElementById('name-input');
-  const name = String(nameEl?.value ?? '').trim();
+  const strategyName = getSubmitStrategyName();
   const side = adjustedOpen > stop ? 'long' : 'short';
-  const alarmName = name || 'test';
   const validPeriods = getStrategyDurationPeriods(null, timeframe);
   const spanMinutes = unitMin * validPeriods;
   const startAt = getStartDateTime(startTimeValue);
@@ -4504,14 +4505,13 @@ function buildTrendFollowingStrategy(open, stop, startTimeValue, startTimeLabel,
   const qty = primaryItem?.quantity ?? formatQuantity(quantity);
 
   const copyText = buildStrategyCopyText({
-    name: alarmName,
     price: priceLabel,
     quantity: qty,
     takeProfit: tpLabel,
     stopLoss: stopLabel,
   });
   const record = {
-    strategyName: alarmName,
+    strategyName,
     description: '',
     positionSide: side,
     inputPrice: formatPrice(open),
@@ -4660,7 +4660,6 @@ function resetFrontPage() {
   rebuildStartTimeOptions(null, { scope: 'trend' });
   if (openInput) openInput.value = '';
   if (stopInput) stopInput.value = '';
-  if (nameInput) nameInput.value = 'btm';
   const errEl = document.getElementById('error');
   if (errEl) errEl.textContent = '';
   clearStrategyState();
@@ -4672,12 +4671,10 @@ function clearAssistState() {
 }
 
 function resetAssistPage() {
-  const nameEl = document.getElementById('assist-name-input');
   const descEl = document.getElementById('assist-desc-input');
   const fromEl = document.getElementById('assist-from-input');
   const toEl = document.getElementById('assist-to-input');
   const errEl = document.getElementById('assist-error');
-  if (nameEl) nameEl.value = '';
   if (descEl) descEl.value = '';
   if (fromEl) fromEl.value = '';
   if (toEl) toEl.value = '';
@@ -4689,8 +4686,7 @@ function resetAssistPage() {
 }
 
 function buildAssistStrategy(from, to, openCostTotal, priceDecimalPlaces) {
-  const nameEl = document.getElementById('assist-name-input');
-  const name = String(nameEl?.value ?? '').trim() || 'test';
+  const name = getSubmitStrategyName();
   const side = to > from ? 'long' : 'short';
   const stop = from;
   const takeProfit = calcAssistTakeProfitPrice(from, to);
@@ -4844,13 +4840,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('focus', syncStartTimeToNow);
 
-const nameInput = document.getElementById('name-input');
-if (nameInput) {
-  nameInput.addEventListener('input', () => {
-    autoGenerateIfReady();
-  });
-}
-
 function getLocalDayRange(date = new Date()) {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 0, 0, 0, 0);
@@ -4882,6 +4871,35 @@ async function fetchStrategies(filterValue = 'all') {
   if (!res.ok) throw new Error(await res.text());
   const rows = await res.json();
   return Array.isArray(rows) ? rows.map(fromDbRecord) : [];
+}
+
+async function fetchAllStrategyDbRows() {
+  const pageSize = 1000;
+  const all = [];
+  const seen = new Set();
+  let offset = 0;
+  while (true) {
+    const res = await supabaseFetch(`${STRATEGIES_ENDPOINT}?select=*&order=created_at.desc`, {
+      headers: getSupabaseHeaders({
+        Range: `${offset}-${offset + pageSize - 1}`,
+        Prefer: 'count=exact',
+      }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const rows = await res.json();
+    const page = Array.isArray(rows) ? rows : [];
+    let added = 0;
+    for (const row of page) {
+      const id = String(row?.id ?? '').trim();
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      all.push(row);
+      added += 1;
+    }
+    if (page.length < pageSize || added === 0) break;
+    offset += pageSize;
+  }
+  return all;
 }
 
 function dbNumber(value) {
@@ -5127,11 +5145,10 @@ function resolveAlarmCopyDateTime(startAt) {
   return resolveAlarmDateTime(getAlmostEndAlertAt(startAt));
 }
 
-function buildAlarmCopyText(name, startAt) {
-  const title = formatStrategyCardTitle(name);
+function buildAlarmCopyText(_name, startAt) {
   const time = formatCompactDateTimeLabel(resolveAlarmCopyDateTime(startAt));
-  if (!title || !time) return '';
-  return `请加一个${time}点的闹钟，名称为${title} 周期即将结束。`;
+  if (!time) return '';
+  return `请加一个${time}点的闹钟，周期即将结束。`;
 }
 
 function formatAdminTimeRange(startAt, endAt) {
@@ -5649,6 +5666,121 @@ async function renderWinratePage() {
   }
 }
 
+const STRATEGY_EXPORT_COLUMNS = [
+  ['id', '单据ID'],
+  ['created_at', '创建时间'],
+  ['updated_at', '更新时间'],
+  ['position_side', '方向'],
+  ['input_price', '核心点位'],
+  ['input_stop_loss', '止损点位'],
+  ['entry_price', '开仓价格'],
+  ['quantity', '数量'],
+  ['take_profit_price', '止盈价格'],
+  ['stop_loss_price', '止损价格'],
+  ['open_cost', '单位本金'],
+  ['open_cost_multiplier', '本金倍数'],
+  ['open_cost_total', '总本金'],
+  ['grade', '等级'],
+  ['price_adjustment_rate', '让利比例'],
+  ['price_adjustment', '让利幅度'],
+  ['concessions', '档位'],
+  ['take_profit_r_multiple', '止盈倍数'],
+  ['timeframe', '时间维度'],
+  ['timeframe_minutes', '周期分钟'],
+  ['valid_periods', '有效周期'],
+  ['duration_minutes', '持续分钟'],
+  ['start_at', '开始时间'],
+  ['expires_at', '结束时间'],
+  ['outcome_status', '盈亏状态'],
+  ['outcome_remark', '盈亏备注'],
+  ['view_mode', '视图模式'],
+  ['view_state', '视图状态'],
+];
+
+function csvEscape(value) {
+  const text = value == null
+    ? ''
+    : (typeof value === 'object' ? JSON.stringify(value) : String(value));
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function formatStrategyExportCell(key, value) {
+  if (key === 'position_side') {
+    if (value === 'long') return '做多';
+    if (value === 'short') return '做空';
+  }
+  if (key === 'outcome_status') {
+    if (value === 'profit') return '盈利';
+    if (value === 'loss') return '亏损';
+    if (value === 'not_filled') return '未成交';
+    if (value === 'pending') return '未结算';
+  }
+  return value;
+}
+
+function buildStrategiesExportCsv(rows) {
+  const header = STRATEGY_EXPORT_COLUMNS.map(([, label]) => csvEscape(label)).join(',');
+  const lines = (Array.isArray(rows) ? rows : []).map((row) => (
+    STRATEGY_EXPORT_COLUMNS.map(([key]) => csvEscape(formatStrategyExportCell(key, row?.[key]))).join(',')
+  ));
+  return `\uFEFF${[header, ...lines].join('\n')}`;
+}
+
+function downloadTextFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function buildStrategyExportFilename(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `单据数据_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.csv`;
+}
+
+let isExportingStrategies = false;
+
+async function exportAllStrategies() {
+  if (isGuestAccount()) {
+    showToast('游客账号仅可查看后台');
+    return;
+  }
+  if (isExportingStrategies) return;
+  const btn = document.getElementById('btn-export-strategies');
+  const hintEl = document.getElementById('winrate-hint');
+  isExportingStrategies = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '导出中…';
+  }
+  if (hintEl) hintEl.textContent = '正在导出全部单据…';
+  try {
+    const rows = await fetchAllStrategyDbRows();
+    downloadTextFile(
+      buildStrategyExportFilename(),
+      buildStrategiesExportCsv(rows),
+      'text/csv;charset=utf-8',
+    );
+    if (hintEl) hintEl.textContent = `已导出 ${rows.length} 条单据`;
+    showToast(`已导出 ${rows.length} 条单据`);
+  } catch (err) {
+    if (hintEl) hintEl.textContent = String(err?.message || '导出失败').slice(0, 80);
+    showToast('导出失败');
+  } finally {
+    isExportingStrategies = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '导出全部单据';
+    }
+  }
+}
+
 async function renderAdminList() {
   const listEl = document.getElementById('admin-list');
   if (!listEl) return;
@@ -5701,30 +5833,6 @@ function getAdminCurrentModeTagHtml(row) {
   ].join('');
 }
 
-function buildAdminTitleHtml(row, titleHtml, rawId) {
-  const id = String(rawId ?? '').trim();
-  const type = getAdminStrategyTypeInfo(row).type;
-  if (!id || type !== 'trend') {
-    return `<span class="admin-item__title">${titleHtml}</span>`;
-  }
-  const syncing = updatingAdminViewModeIds.has(id);
-  const isCounter = isAdminCounterTrendView(row);
-  const canCycle = (isCounter || canShowCounterTrend(row)) && !syncing;
-  if (!canCycle) {
-    return `<span class="admin-item__title">${titleHtml}</span>`;
-  }
-  const modeLabel = isCounter ? '趋势力预测' : '趋势立项';
-  return [
-    '<button type="button"',
-    ` class="admin-item__title admin-item__title--mode-cycle${syncing ? ' is-syncing' : ''}"`,
-    ` data-admin-mode-cycle data-id="${escapeHtml(id)}"`,
-    ` aria-label="点击切换模式，当前${modeLabel}"`,
-    ' title="点击切换模式"',
-    '>',
-    titleHtml,
-    '</button>',
-  ].join('');
-}
 
 function getNextCycledViewMode(row) {
   if (isAdminCounterTrendView(row)) return STRATEGY_VIEW_MODE_TREND;
@@ -5736,7 +5844,6 @@ function buildAdminListItemHtml(row) {
   const rawId = String(row?.id ?? '').trim();
   const id = escapeHtml(rawId);
   const sideRaw = String(row?.positionSide ?? '').trim();
-  const nameRaw = String(row?.strategyName ?? '').trim();
   const showCounterTrend = Boolean(rawId && isAdminCounterTrendView(row));
   const showTierAssistView = Boolean(rawId && isAdminTierAssistView(row));
   const linkedTier = showTierAssistView ? buildLinkedTierAssistDisplay(row) : null;
@@ -5748,14 +5855,6 @@ function buildAdminListItemHtml(row) {
   const isAssistLikeStrategy = isAssistStrategy;
   const hasTimeRange = Boolean(getStrategyStartAt(row) && getStrategyEndAt(row));
   const showTimeMeta = strategyType.type === 'trend' && hasTimeRange;
-  const title = escapeHtml(formatStrategyCardTitle(nameRaw));
-  const titleLabel = escapeHtml(
-    isTierAssistStrategy
-      ? formatTierAssistStrategyTitle(nameRaw)
-      : isAssistStrategy
-        ? formatAssistStrategyTitle(nameRaw)
-        : formatAdminCardTitlePlain(nameRaw),
-  );
   const priceDecimalPlaces = getAdminPriceDecimalPlacesFromRow(row);
   let concessions;
   let stopLabel;
@@ -5906,7 +6005,7 @@ function buildAdminListItemHtml(row) {
   const selectorDisabled = isDeletingStrategies ? ' is-disabled' : '';
   const selectHtml = rawId && isAdminSelectionMode
     ? [
-      `<label class="admin-item__selector${selectorDisabled}" aria-label="选择 ${titleLabel}">`,
+      `<label class="admin-item__selector${selectorDisabled}" aria-label="选择单据">`,
       `<input type="checkbox" class="admin-item__select" data-id="${id}"${checked}${disabled}>`,
       '<span class="admin-item__checkmark" aria-hidden="true"></span>',
       '</label>',
@@ -5921,7 +6020,7 @@ function buildAdminListItemHtml(row) {
   const timeBadgeUrgent = timeBadge?.type === 'active' && isCountdownInAlmostEndWindow(baseStartAt, endAt)
     ? ' admin-time-status--urgent'
     : '';
-  const alarmText = !outcomeAssigned ? buildAlarmCopyText(nameRaw, baseStartAt) : '';
+  const alarmText = !outcomeAssigned ? buildAlarmCopyText('', baseStartAt) : '';
   const startAtIso = baseStartAt ? escapeHtml(baseStartAt.toISOString()) : '';
   const startAtAttr = startAtIso ? ` data-start-at="${startAtIso}"` : '';
   const timeBadgeHtml = timeBadge && expiresAt
@@ -5949,7 +6048,6 @@ function buildAdminListItemHtml(row) {
     : '';
   const titleGroupHtml = [
     '<div class="admin-item__title-wrap">',
-    buildAdminTitleHtml(row, title, rawId),
     sideTagHtml,
     timeframeTagHtml,
     currentModeTagHtml,
@@ -5960,7 +6058,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}" data-strategy-name="${title}"${balanceRevealAt ? ` data-balance-reveal-at="${escapeHtml(balanceRevealAt.toISOString())}"` : ''}>`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${balanceRevealAt ? ` data-balance-reveal-at="${escapeHtml(balanceRevealAt.toISOString())}"` : ''}>`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -6001,7 +6099,7 @@ function buildAdminListItemHtml(row) {
           })()
           : '',
         canShowEdit
-          ? `<button type="button" class="admin-edit-btn" data-admin-edit data-id="${escapeHtml(editTargetId)}" aria-label="修改 ${titleLabel}">修改</button>`
+          ? `<button type="button" class="admin-edit-btn" data-admin-edit data-id="${escapeHtml(editTargetId)}" aria-label="修改单据">修改</button>`
           : '',
         '</div>',
         '</div>',
@@ -6040,19 +6138,7 @@ let expireAlertAudioUnlocked = false;
 let expireKeepAliveAudio = null;
 const EXPIRE_SILENT_AUDIO_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
 
-function resolveExpireAlertLabel(el) {
-  const item = el?.closest?.('.admin-item');
-  // 优先用卡片上的动态名称，避免写死文案
-  const fromAttr = String(item?.getAttribute('data-strategy-name') ?? '').trim();
-  if (fromAttr) return fromAttr;
-  const id = String(item?.getAttribute('data-id') ?? '').trim();
-  if (id && Array.isArray(latestAdminRows)) {
-    const row = latestAdminRows.find((entry) => String(entry?.id ?? '').trim() === id);
-    const nameRaw = String(row?.strategyName ?? '').trim();
-    if (nameRaw) return formatStrategyCardTitle(nameRaw);
-  }
-  const title = item?.querySelector('.admin-item__title')?.textContent?.replace(/\s+/g, ' ').trim();
-  if (title) return title;
+function resolveExpireAlertLabel() {
   return '有单据';
 }
 
@@ -6074,9 +6160,8 @@ function resolveExpireAlertOutcomeAssigned(el) {
   return false;
 }
 
-function buildAlmostEndAlertPhrase(name) {
-  const label = String(name ?? '').trim() || '有单据';
-  return `${label} 周期即将结束`;
+function buildAlmostEndAlertPhrase() {
+  return '周期即将结束';
 }
 
 function showExpireNotification(phrase) {
@@ -6168,8 +6253,7 @@ function openExpireAlert({ name, phrase, desc } = {}) {
   const titleEl = document.getElementById('expire-alert-title');
   const descEl = document.getElementById('expire-alert-desc');
   if (!alertEl || !titleEl || !descEl) return;
-  const label = String(name ?? '').trim() || '有单据';
-  titleEl.textContent = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase(label);
+  titleEl.textContent = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase();
   descEl.textContent = String(desc ?? '').trim() || '距 10 小时节点还有约 3 分钟，请提前处理。';
   expireAlertOpen = true;
   alertEl.hidden = false;
@@ -6187,7 +6271,7 @@ function enqueueExpireAlert({ key, name, phrase, desc } = {}) {
   if (!alertKey || expireAlertShownKeys.has(alertKey)) return;
   expireAlertShownKeys.add(alertKey);
   const label = String(name ?? '').trim() || '有单据';
-  const nextPhrase = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase(label);
+  const nextPhrase = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase();
   const nextDesc = String(desc ?? '').trim() || '距 10 小时节点还有约 3 分钟，请提前处理。';
   // 多个同时提醒：只保留最后一个弹框
   expireAlertQueue.length = 0;
@@ -6211,7 +6295,7 @@ function enqueueAlmostEndAlert(el, endAt) {
   enqueueExpireAlert({
     key: `almost:${id}`,
     name: label,
-    phrase: buildAlmostEndAlertPhrase(label),
+    phrase: buildAlmostEndAlertPhrase(),
     desc: '距 10 小时节点还有约 3 分钟，请提前处理。',
   });
 }
@@ -7516,21 +7600,13 @@ async function copyStrategyOutput() {
   logSave('info', '点击保存');
   const btn = document.getElementById('btn-copy-strategy');
   const errEl = document.getElementById('error');
-  const nameEl = document.getElementById('name-input');
-  const name = String(nameEl?.value ?? '').trim();
+  const name = getSubmitStrategyName();
   logSave('info', '保存前状态', {
     currentPage,
-    name,
     hasCopyText: Boolean(currentStrategyCopyText),
     hasRecord: Boolean(currentStrategyRecord),
     copyTextLength: currentStrategyCopyText.length,
   });
-  if (!name) {
-    logSave('warn', '前端拦截：未填写名称');
-    if (errEl) errEl.textContent = '保存前请填写名称。';
-    flashCopyStrategyBtn(btn, '请填名称');
-    return;
-  }
   if (errEl) errEl.textContent = '';
   const text = currentStrategyCopyText;
   if (!text) {
@@ -7606,13 +7682,7 @@ let isSavingAssist = false;
 async function saveAssistOutput() {
   const btn = document.getElementById('btn-save-assist');
   const errEl = document.getElementById('assist-error');
-  const nameEl = document.getElementById('assist-name-input');
-  const name = String(nameEl?.value ?? '').trim();
-  if (!name) {
-    if (errEl) errEl.textContent = '保存前请填写名称。';
-    flashCopyStrategyBtn(btn, '请填名称');
-    return;
-  }
+  const name = getSubmitStrategyName();
   if (errEl) errEl.textContent = '';
   if (!currentAssistCopyText || !currentAssistRecord) {
     flashCopyStrategyBtn(btn, '无内容');
@@ -7670,10 +7740,8 @@ if (btnSaveAssist) btnSaveAssist.addEventListener('click', () => {
   saveAssistOutput().catch(() => {});
 });
 
-const assistNameInput = document.getElementById('assist-name-input');
 const assistFromInput = document.getElementById('assist-from-input');
 const assistToInput = document.getElementById('assist-to-input');
-if (assistNameInput) assistNameInput.addEventListener('input', autoGenerateAssistIfReady);
 if (assistFromInput) assistFromInput.addEventListener('input', autoGenerateAssistIfReady);
 if (assistToInput) assistToInput.addEventListener('input', autoGenerateAssistIfReady);
 
@@ -7763,6 +7831,12 @@ document.querySelectorAll('[data-default-timeframe]').forEach((btn) => {
 });
 const btnTabWinrate = document.getElementById('btn-tab-winrate');
 if (btnTabWinrate) btnTabWinrate.addEventListener('click', () => setPage('winrate'));
+const btnExportStrategies = document.getElementById('btn-export-strategies');
+if (btnExportStrategies) {
+  btnExportStrategies.addEventListener('click', () => {
+    exportAllStrategies().catch(() => {});
+  });
+}
 const btnTabMethodology = document.getElementById('btn-tab-methodology');
 if (btnTabMethodology) btnTabMethodology.addEventListener('click', () => setPage('methodology'));
 const btnTabTheoryReserve = document.getElementById('btn-tab-theory-reserve');

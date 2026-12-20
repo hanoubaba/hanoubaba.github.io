@@ -42,7 +42,7 @@
           <div class="admin-more">
             <button id="admin-more-toggle" type="button" class="admin-more__toggle" aria-label="更多" aria-haspopup="menu" aria-expanded="false" aria-controls="admin-more-menu">···</button>
             <div id="admin-more-menu" class="admin-more__menu" role="menu" hidden>
-              <button id="btn-tab-winrate" type="button" class="admin-more__item" role="menuitem">胜率统计</button>
+              <button id="btn-tab-winrate" type="button" class="admin-more__item" role="menuitem">数据统计</button>
               <button id="btn-tab-methodology" type="button" class="admin-more__item" role="menuitem">方法论</button>
               <button id="btn-tab-theory-reserve" type="button" class="admin-more__item" role="menuitem">理论储备</button>
               <button id="btn-tab-playbook" type="button" class="admin-more__item" role="menuitem">执行手册</button>
@@ -67,11 +67,6 @@
           <button id="btn-timeframe-1d" type="button" class="timeframe-switch__btn" role="tab" aria-selected="false" data-timeframe="1d">1d</button>
         </div>
       </div>
-
-      <label class="field field--spaced">
-        <span class="field-label">名称</span>
-        <input id="name-input" class="field-input" autocomplete="off" value="btm" />
-      </label>
 
       <div id="start-time-field" class="field field--spaced">
         <span class="field-label" id="start-time-label">开始时间</span>
@@ -157,8 +152,11 @@
       <p id="config-hint" class="config-hint" aria-live="polite"></p>
     </section>
 
-    <section id="winrate-page" class="panel stats-page winrate-page" aria-label="胜率统计" hidden>
-      <h2 class="stats-page__title">胜率统计</h2>
+    <section id="winrate-page" class="panel stats-page winrate-page" aria-label="数据统计" hidden>
+      <h2 class="stats-page__title">数据统计</h2>
+      <div class="winrate-toolbar">
+        <button id="btn-export-strategies" type="button" class="winrate-export-btn">导出全部单据</button>
+      </div>
       <h3 class="stats-section-title">全部单据</h3>
       <div id="winrate-stats" class="admin-stats" aria-live="polite"></div>
       <h3 class="stats-section-title">最近 10 单</h3>
