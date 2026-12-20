@@ -318,18 +318,22 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式做空档位：仅 20%
- * 资金比例：100%
+ * 追模式做空档位：20% / -20% / -50%
+ * 资金比例：100%、1/4、1/8；-20% / -50% 开始半小时后才展示
  */
 const CHASE_SHORT_TIER_DEFS = [
   { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
 /**
- * 追模式做多档位：仅 20%
- * 资金比例：100%
+ * 追模式做多档位：20% / -20% / -50%
+ * 资金比例：100%、1/4、1/8；-20% / -50% 开始半小时后才展示
  */
 const CHASE_LONG_TIER_DEFS = [
   { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
@@ -399,7 +403,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（仅 20%，100% 仓位） */
+/** 追模式：做多 / 做空各自固定档位（20% 为 100% 仓位，-20% / -50% 延后展示） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -996,8 +1000,8 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
 
 /** 平衡点：止损与止盈大的中间价；数量按 50% 仓位 */
 const BALANCE_POINT_CAPITAL_FACTOR = 0.5;
-/** 平衡点：开始时间满 1 小时后才展示 */
-const BALANCE_POINT_REVEAL_HOURS = 1;
+/** 平衡点：开始时间满半小时后才展示 */
+const BALANCE_POINT_REVEAL_HOURS = 0.5;
 
 function getBalancePointRevealAt(startAt) {
   if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
@@ -1008,6 +1012,18 @@ function shouldRevealBalancePoint(row, now = new Date()) {
   const revealAt = getBalancePointRevealAt(getStrategyStartAt(row));
   if (!revealAt) return false;
   return now.getTime() >= revealAt.getTime();
+}
+
+function isDelayedChaseTierRate(rate) {
+  const n = Number(rate);
+  return Number.isFinite(n) && (Math.abs(n + 0.2) < 1e-9 || Math.abs(n + 0.5) < 1e-9);
+}
+
+/** 追模式：-20% / -50% 与平衡点同一时机，开始半小时后才展示 */
+function filterDelayedChaseTiers(concessions, row) {
+  const list = Array.isArray(concessions) ? concessions : [];
+  if (!isChaseStrategyRow(row) || shouldRevealBalancePoint(row)) return list;
+  return list.filter((item) => item?.isBalancePoint || !isDelayedChaseTierRate(item?.rate));
 }
 
 function getAdminBalanceTakeProfitPrice(row, { assist = false } = {}) {
@@ -5925,6 +5941,9 @@ function buildAdminListItemHtml(row) {
         priceDecimalPlaces,
       );
     }
+  }
+  if (!showCounterTrend && !showTierAssistView && !isTierAssistStrategy && !isAssistLikeStrategy) {
+    concessions = filterDelayedChaseTiers(concessions, row);
   }
   if (!showCounterTrend) {
     const balanceStop = isAssistLikeStrategy
