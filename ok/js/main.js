@@ -319,21 +319,21 @@ const CONCESSION_RATES_BASIC = [
 ];
 /**
  * 追模式做空档位：20% / -20% / -50%
- * 资金比例：100% / 20% / 10%
+ * 资金比例：1/2、1/4、1/8
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 2 / 10 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
 /**
  * 追模式做多档位：20% / -20% / -50%
- * 资金比例：100% / 20% / 10%
+ * 资金比例：1/2、1/4、1/8
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 2 / 10 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
@@ -403,7 +403,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（20% 档 100% 仓位） */
+/** 追模式：做多 / 做空各自固定档位（1/2、1/4、1/8） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -996,8 +996,21 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
   return applyDatasetQuantityFormat(concessions.map((item) => ({ ...item })), rawQtys);
 }
 
-/** 平衡点：止损与止盈大的中间价；数量按 50% 仓位 */
-const BALANCE_POINT_CAPITAL_FACTOR = 0.5;
+/** 平衡点：止损与止盈大的中间价；数量按 100% 仓位 */
+const BALANCE_POINT_CAPITAL_FACTOR = 1;
+/** 平衡点：开始时间满 1 小时后才展示 */
+const BALANCE_POINT_REVEAL_HOURS = 1;
+
+function getBalancePointRevealAt(startAt) {
+  if (!(startAt instanceof Date) || Number.isNaN(startAt.getTime())) return null;
+  return new Date(startAt.getTime() + BALANCE_POINT_REVEAL_HOURS * 60 * 60 * 1000);
+}
+
+function shouldRevealBalancePoint(row, now = new Date()) {
+  const revealAt = getBalancePointRevealAt(getStrategyStartAt(row));
+  if (!revealAt) return false;
+  return now.getTime() >= revealAt.getTime();
+}
 
 function getAdminBalanceTakeProfitPrice(row, { assist = false } = {}) {
   if (assist) {
@@ -1021,6 +1034,7 @@ function appendAdminBalancePointConcession(concessions, row, {
   decimalPlaces = 0,
 } = {}) {
   const list = Array.isArray(concessions) ? concessions.filter((item) => !item?.isBalancePoint) : [];
+  if (!shouldRevealBalancePoint(row)) return list;
   const stop = toNumber(stopLoss);
   const tp = toNumber(takeProfitPrice);
   const tierCost = Number(capital ?? getAdminTierFixedOpenCost(row));
@@ -5819,6 +5833,9 @@ function buildAdminListItemHtml(row) {
       decimalPlaces: priceDecimalPlaces,
     });
   }
+  const balanceRevealAt = !showCounterTrend && !shouldRevealBalancePoint(row)
+    ? getBalancePointRevealAt(getStrategyStartAt(row))
+    : null;
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
     && strategyType.type === 'trend'
@@ -5938,7 +5955,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}" data-strategy-name="${title}">`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}" data-strategy-name="${title}"${balanceRevealAt ? ` data-balance-reveal-at="${escapeHtml(balanceRevealAt.toISOString())}"` : ''}>`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -6196,6 +6213,13 @@ function enqueueAlmostEndAlert(el, endAt) {
 
 function updateAdminCountdowns() {
   const now = new Date();
+  let needBalancePointRevealRefresh = false;
+  document.querySelectorAll('.admin-item[data-balance-reveal-at]').forEach((el) => {
+    const revealAt = parseDateValue(el.getAttribute('data-balance-reveal-at'));
+    if (revealAt && now.getTime() >= revealAt.getTime()) {
+      needBalancePointRevealRefresh = true;
+    }
+  });
   document.querySelectorAll('.admin-time-status__value[data-time-status="active"]').forEach((el) => {
     const endAt = parseDateValue(el.getAttribute('data-expires-at'));
     const container = el.closest('.admin-time-status');
@@ -6228,6 +6252,9 @@ function updateAdminCountdowns() {
     );
   });
   syncExpireKeepAlive();
+  if (needBalancePointRevealRefresh && currentPage === 'admin') {
+    renderAdminListItems();
+  }
 }
 
 let adminCountdownTimer = null;
