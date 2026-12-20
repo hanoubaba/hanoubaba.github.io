@@ -334,9 +334,9 @@ const CHASE_LONG_TIER_DEFS = [
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
 const CHASE_SHORT_TAKE_PROFIT_LARGE_R = 2.5;
-/** 做多：止盈小 2.5R，止盈大 4.5R */
-const CHASE_LONG_TAKE_PROFIT_SMALL_R = 2.5;
-const CHASE_LONG_TAKE_PROFIT_LARGE_R = 4.5;
+/** 做多：止盈小 1.5R，止盈大 2.5R（与做空一致） */
+const CHASE_LONG_TAKE_PROFIT_SMALL_R = 1.5;
+const CHASE_LONG_TAKE_PROFIT_LARGE_R = 2.5;
 /** 普通止盈小：盈利 = 3 × 档位本金（即 3R）对应价格 */
 const REF_TAKE_PROFIT_R = 3;
 /** 止损复制：相对核心点位与止损点位差值再让出 2% 空间，防止恶意止损 */
@@ -5898,7 +5898,7 @@ function buildAdminListItemHtml(row) {
     concessions = buildAdminDisplayConcessions(row);
     stopLabel = formatAdminPriceFromValue(row?.stopLossPrice, priceDecimalPlaces) || '—';
     if (isChaseStrategyRow(row)) {
-      // 追模式：做空止盈小 1.5R / 大 2.5R；做多止盈小 2.5R / 大 4.5R
+      // 追模式：做多 / 做空均为止盈小 1.5R、止盈大 2.5R
       takeProfitSmallLabel = buildAdminChaseTakeProfitLabel(
         row?.entryPrice,
         row?.stopLossPrice,
