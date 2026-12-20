@@ -318,22 +318,18 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式做空档位：20% / -20% / -50%
- * 资金比例：1/2、1/4、1/8
+ * 追模式做空档位：仅 20%
+ * 资金比例：100%
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
 ];
 /**
- * 追模式做多档位：20% / -20% / -50%
- * 资金比例：1/2、1/4、1/8
+ * 追模式做多档位：仅 20%
+ * 资金比例：100%
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
 ];
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
@@ -403,7 +399,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（1/2、1/4、1/8） */
+/** 追模式：做多 / 做空各自固定档位（仅 20%，100% 仓位） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -996,8 +992,8 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
   return applyDatasetQuantityFormat(concessions.map((item) => ({ ...item })), rawQtys);
 }
 
-/** 平衡点：止损与止盈大的中间价；数量按 100% 仓位 */
-const BALANCE_POINT_CAPITAL_FACTOR = 1;
+/** 平衡点：止损与止盈大的中间价；数量按 50% 仓位 */
+const BALANCE_POINT_CAPITAL_FACTOR = 0.5;
 /** 平衡点：开始时间满 1 小时后才展示 */
 const BALANCE_POINT_REVEAL_HOURS = 1;
 
@@ -2200,20 +2196,29 @@ const THEORY_RESERVE_SECTIONS = [
     title: '理论储备',
     items: [
       '所有问题都可以被解决。',
+      '不要预测行情。(二次和反向都是预测，超额收益也是)',
+      '孤独是最大的心病。',
+      '形态第一，空间第二，时间参考(不要被困住）。',
       '震荡＋假信号＝趋势',
       '趋势实现＋假信号 = 结束',
       '指标：ma7/25 ema21。',
       '信号：三线齐飞(3个时间单位以内）',
-      '趋势的反向不一定是反向的趋势，除非时间空间形态都满足。',
-      '纪律性第一，降低标准会放大风。焦虑和冲动是最大的敌人。',
-      '一次性策略，后续和反向不可预测。',
+      '趋势的反向不一定是反向的趋势，盈亏对半长远看没有价值。',
+      '纪律性第一，降低标准会放大风险。焦虑和冲动是最大的敌人。',
+      '一次性策略，实现的后续不可预测。',
       '止损固定，止盈两种情况，空间止盈2R/时间止盈10h。',
       '平常心，期待值不要太高。对自己宽容点，赢的执念是心魔。',
       '98%的等待时间和2%的有效决策，这是正确的节奏。',
       '阻力位置和支撑位置的转变。只在关键位置操作。',
       '交易要降低频率，减少观测。',
       '长期主义，按月结算。单次的盈亏不代表最终的结果。',
-      '送钱行情，赚钱第一，其他事情都让位。睡眠跟着行情走。',
+      '风控第一，仓位管理是生存的根本。',
+      '临时的奇思妙想会阻碍原本稳定的胜利。',
+      '提前止盈后续会很难处理。',
+      '用最开始的交叉口计算止盈更稳当。',
+      '交易本质上是限制和放弃的游戏。信号不规范要放弃，空间时间结束要放弃，反向机会要放弃。踏空是为了避免亏损，没有必胜的信念就无法坚持到底。',
+      '共识确定，分歧点在于二次和反向机会。',
+      '每天都有新的机会，不要被过去困住。所以已结束的行情，二次和反向机会选择放弃，简单处理更有利于下一次的开始。',
     ],
   },
 ];
