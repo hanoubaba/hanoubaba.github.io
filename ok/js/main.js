@@ -319,21 +319,21 @@ const CONCESSION_RATES_BASIC = [
 ];
 /**
  * 追模式做空档位：20% / -20% / -50%
- * 资金比例：100%、1/4、1/8
+ * 本金按 6 : 3 : 1 分配
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 /**
  * 追模式做多档位：20% / -20% / -50%
- * 资金比例：100%、1/4、1/8
+ * 本金按 6 : 3 : 1 分配
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
@@ -403,7 +403,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（20% 为 100% 仓位） */
+/** 追模式：做多 / 做空各自固定档位（本金按 6:3:1 分配） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -416,7 +416,7 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义顺序（本金 1/2 在前，1/8、1/16 在后） */
+/** 追模式展示：按定义顺序（本金 6、3、1 从前到后） */
 function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
@@ -996,59 +996,6 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
     return qty != null && qty > 0 ? qty : null;
   });
   return applyDatasetQuantityFormat(concessions.map((item) => ({ ...item })), rawQtys);
-}
-
-/** 平衡点：止损与止盈大的中间价；数量按 50% 仓位 */
-const BALANCE_POINT_CAPITAL_FACTOR = 0.5;
-
-function getAdminBalanceTakeProfitPrice(row, { assist = false } = {}) {
-  if (assist) {
-    const from = toNumber(row?.inputPrice ?? row?.stopLossPrice);
-    const to = toNumber(row?.inputStopLoss);
-    return calcAssistTakeProfitPrice(from, to, ASSIST_TAKE_PROFIT_MULTIPLE);
-  }
-  const storedTp = toNumber(row?.takeProfitPrice);
-  if (isTierAssistRecord(row) && storedTp != null) return storedTp;
-  const entry = toNumber(row?.entryPrice);
-  const stop = toNumber(row?.stopLossPrice);
-  if (entry == null || stop == null || entry === stop) return storedTp;
-  const tpR = isChaseStrategyRow(row) ? getChaseTakeProfitLargeR(row) : BEST_TAKE_PROFIT_R;
-  return calcTakeProfit(entry, stop, tpR);
-}
-
-function appendAdminBalancePointConcession(concessions, row, {
-  stopLoss = null,
-  takeProfitPrice = null,
-  capital = null,
-  decimalPlaces = 0,
-} = {}) {
-  const list = Array.isArray(concessions) ? concessions.filter((item) => !item?.isBalancePoint) : [];
-  const stop = toNumber(stopLoss);
-  const tp = toNumber(takeProfitPrice);
-  const tierCost = Number(capital ?? getAdminTierFixedOpenCost(row));
-  if (stop == null || tp == null || !(tierCost > 0) || stop === tp) return list;
-  const mid = clampPriceAtZero((stop + tp) / 2);
-  if (mid == null || mid === stop) return list;
-  const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
-  const qty = calcQuantityByRisk(tierCost * BALANCE_POINT_CAPITAL_FACTOR, mid, stop);
-  if (qty == null || !(qty > 0)) return list;
-  const next = [
-    ...list,
-    {
-      rate: -9.99,
-      display: true,
-      isBalancePoint: true,
-      rateLabel: '平衡点',
-      price: formatTrimmedFixedDecimals(mid, decimals),
-      quantity: '',
-    },
-  ];
-  const rawQtys = next.map((item) => {
-    if (item.isBalancePoint) return qty;
-    const n = toNumber(String(item.quantity ?? '').replace(/,/g, ''));
-    return n != null && n > 0 ? n : null;
-  });
-  return applyDatasetQuantityFormat(next.map((item) => ({ ...item })), rawQtys);
 }
 
 function getTrendPositionSide(rowOrSide) {
@@ -2188,29 +2135,41 @@ const THEORY_RESERVE_SECTIONS = [
     title: '理论储备',
     items: [
       '所有问题都可以被解决。',
-      '不要预测行情。(二次和反向都是预测，超额收益也是)',
+      '不要亲手打破自己制定的规则。',
+      '踏空莫强行，永远不缺下一个机会。',
+      '严格模式：标准信号，一次性策略，不反向开单，止盈结束，过程不操作，不赚零花钱。',
+      '失败就减仓重来。',
+      '防御性做单，余力空闲是好事。',
+      '不预测行情。',
       '孤独是最大的心病。',
-      '形态第一，空间第二，时间参考(不要被困住）。',
+      '需要用麻将来献祭。',
+      '机会九成出现在非正常时间。',
+      '分析因素：形态，时间，空间，止盈(阻力位/支撑位），止损。',
+      '形态第一，空间第二，时间参考(形态要严，时间可以宽），止盈支撑。',
       '震荡＋假信号＝趋势',
       '趋势实现＋假信号 = 结束',
+      '拐点＋支撑 = 反转',
+      '拐点＋未支撑 = 诱饵',
       '指标：ma7/25 ema21。',
-      '信号：三线齐飞(3个时间单位以内）',
-      '趋势的反向不一定是反向的趋势，盈亏对半长远看没有价值。',
+      '信号：三线齐飞(4个时间单位以内）',
+      '趋势的反向不一定是反向的趋势，关键在于形态和支撑。',
       '纪律性第一，降低标准会放大风险。焦虑和冲动是最大的敌人。',
-      '一次性策略，实现的后续不可预测。',
+      '一次性策略，止盈提醒。实现的后续不可预测。',
       '止损固定，止盈两种情况，空间止盈2R/时间止盈10h。',
       '平常心，期待值不要太高。对自己宽容点，赢的执念是心魔。',
       '98%的等待时间和2%的有效决策，这是正确的节奏。',
-      '阻力位置和支撑位置的转变。只在关键位置操作。',
-      '交易要降低频率，减少观测。',
+      '交易要降低频率，减少观测。持仓不观测，观测会塌陷。',
       '长期主义，按月结算。单次的盈亏不代表最终的结果。',
       '风控第一，仓位管理是生存的根本。',
-      '临时的奇思妙想会阻碍原本稳定的胜利。',
-      '提前止盈后续会很难处理。',
       '用最开始的交叉口计算止盈更稳当。',
-      '交易本质上是限制和放弃的游戏。信号不规范要放弃，空间时间结束要放弃，反向机会要放弃。踏空是为了避免亏损，没有必胜的信念就无法坚持到底。',
-      '共识确定，分歧点在于二次和反向机会。',
-      '每天都有新的机会，不要被过去困住。所以已结束的行情，二次和反向机会选择放弃，简单处理更有利于下一次的开始。',
+      '前因后果，主浪余波。',
+      '资本的原始积累，后期会越来越容易。',
+      '起点是三线齐飞形态，重点是止盈大。',
+      '碰到标准信号要梭哈，兼容所有情况。',
+      '1小时挂不上再启用平衡点挂单。',
+      '奇思妙想不可靠，所有的非严格策略都是无用功。',
+      '要有两天开一单的心理准备。',
+      '必出结果：止盈，止损，交叉。',
     ],
   },
 ];
@@ -4287,10 +4246,6 @@ function renderConcessionsHtml({
     displayItems = sortConcessionItemsCapitalDesc(displayItems);
   }
   if (reversePriceQty) displayItems = reverseConcessionPriceQty(displayItems);
-  displayItems = [
-    ...displayItems.filter((item) => !item?.isBalancePoint),
-    ...displayItems.filter((item) => item?.isBalancePoint),
-  ];
   if (!displayItems.length) return '';
   const stop = escapeHtml(String(stopLabel ?? '').trim() || '—');
   const stopHeader = escapeHtml(String(stopHeaderLabel ?? '').trim() || '止损价格');
@@ -5915,17 +5870,6 @@ function buildAdminListItemHtml(row) {
         priceDecimalPlaces,
       );
     }
-  }
-  if (!showCounterTrend) {
-    const balanceStop = isAssistLikeStrategy
-      ? (row?.inputPrice ?? row?.stopLossPrice)
-      : row?.stopLossPrice;
-    concessions = appendAdminBalancePointConcession(concessions, row, {
-      stopLoss: balanceStop,
-      takeProfitPrice: getAdminBalanceTakeProfitPrice(row, { assist: isAssistLikeStrategy }),
-      capital: isAssistLikeStrategy ? getAssistDisplayTierOpenCost(row) : getAdminTierFixedOpenCost(row),
-      decimalPlaces: priceDecimalPlaces,
-    });
   }
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
