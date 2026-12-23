@@ -1281,6 +1281,11 @@ function buildTrendAdminConcessions(row) {
 const STRATEGY_VIEW_MODE_TREND = 'trend';
 const STRATEGY_VIEW_MODE_COUNTER = 'counter_trend';
 const STRATEGY_VIEW_MODE_TIER_ASSIST = 'tier_assist';
+const STRATEGY_VIEW_MODE_PLAN = 'plan_order';
+/** 计划委托：数量按配置本金的 50% 计风险 */
+const PLAN_ORDER_CAPITAL_FACTOR = 0.5;
+/** 计划委托：止盈盈利按配置本金的 4.5 倍 */
+const PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE = 4.5;
 
 function normalizeStrategyViewMode(value) {
   if (value === STRATEGY_VIEW_MODE_COUNTER) return STRATEGY_VIEW_MODE_COUNTER;
@@ -1655,8 +1660,36 @@ function buildAssistConcessionsFromRow(row) {
   return buildAssistConcessionItems(from, to, null, decimalPlaces, getAssistDisplayTierOpenCost(row));
 }
 
+function getTrendCorePrice(row) {
+  return toNumber(row?.inputPrice ?? row?.entryPrice);
+}
+
+function getTrendStopPrice(row) {
+  return toNumber(row?.stopLossPrice ?? row?.inputStopLoss);
+}
+
+function canShowPlanOrder(row) {
+  if (getAdminStrategyTypeInfo(row).type !== 'trend') return false;
+  const core = getTrendCorePrice(row);
+  const stop = getTrendStopPrice(row);
+  return core != null && stop != null && core !== stop;
+}
+
+function isAdminPlanOrderView(row) {
+  return canShowPlanOrder(row)
+    && normalizeViewState(row?.viewState).adminPlanOrder === true;
+}
+
+function withAdminPlanOrderFlag(viewState, enabled) {
+  const next = { ...normalizeViewState(viewState) };
+  if (enabled) next.adminPlanOrder = true;
+  else delete next.adminPlanOrder;
+  return next;
+}
+
 function isAdminCounterTrendView(row) {
-  return canShowCounterTrend(row)
+  return !isAdminPlanOrderView(row)
+    && canShowCounterTrend(row)
     && normalizeStrategyViewMode(row?.viewMode) === STRATEGY_VIEW_MODE_COUNTER;
 }
 
@@ -1725,9 +1758,15 @@ function arrangeLinkedTierAssistRows(rows) {
 
 async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {}) {
   const id = String(strategyId ?? '').trim();
-  const nextMode = coerceSupportedViewMode(nextViewMode);
+  const requested = String(nextViewMode ?? '').trim();
+  const nextIsPlan = requested === STRATEGY_VIEW_MODE_PLAN;
+  const nextMode = nextIsPlan ? STRATEGY_VIEW_MODE_TREND : coerceSupportedViewMode(nextViewMode);
   if (!id || updatingAdminViewModeIds.has(id)) return false;
   if (normalizeStrategyViewMode(nextViewMode) === STRATEGY_VIEW_MODE_TIER_ASSIST) {
+    return false;
+  }
+  if (nextIsPlan && !canShowPlanOrder(row)) {
+    showToast('当前单据无法切换计划委托');
     return false;
   }
   if (nextMode === STRATEGY_VIEW_MODE_COUNTER && !canShowCounterTrend(row)) {
@@ -1736,9 +1775,10 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
   }
   const prevViewMode = normalizeStrategyViewMode(row?.viewMode);
   const prevViewState = normalizeViewState(row?.viewState);
-  const nextViewState = extra.viewState !== undefined
+  const baseViewState = extra.viewState !== undefined
     ? normalizeViewState(extra.viewState)
     : prevViewState;
+  const nextViewState = withAdminPlanOrderFlag(baseViewState, nextIsPlan);
   const viewStateChanged = JSON.stringify(nextViewState) !== JSON.stringify(prevViewState);
   if (prevViewMode === nextMode && !viewStateChanged) return true;
 
@@ -1752,7 +1792,7 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
   let ok = true;
   try {
     const patch = { viewMode: nextMode };
-    if (viewStateChanged || extra.viewState !== undefined) {
+    if (viewStateChanged || extra.viewState !== undefined || nextIsPlan || prevViewState.adminPlanOrder === true) {
       patch.viewState = nextViewState;
     }
     await updateStrategyView(id, patch);
@@ -2135,26 +2175,29 @@ const THEORY_RESERVE_SECTIONS = [
     title: '理论储备',
     items: [
       '所有问题都可以被解决。',
-      '不要亲手打破自己制定的规则。',
+      '稳定盈利就一字不改。',
+      '要做规则的制定者。',
+      '资本市场很残酷，不要因为过往成绩就轻视。',
       '踏空莫强行，永远不缺下一个机会。',
+      '放弃是一种艺术，妥协是弱者思维。',
       '严格模式：标准信号，一次性策略，不反向开单，止盈结束，过程不操作，不赚零花钱。',
       '失败就减仓重来。',
       '防御性做单，余力空闲是好事。',
-      '不预测行情。',
+      '不预测行情，只看交叉信号(交易不是赌方向）。',
       '孤独是最大的心病。',
-      '需要用麻将来献祭。',
+      '转移注意力是正确的献祭。',
       '机会九成出现在非正常时间。',
       '分析因素：形态，时间，空间，止盈(阻力位/支撑位），止损。',
       '形态第一，空间第二，时间参考(形态要严，时间可以宽），止盈支撑。',
-      '震荡＋假信号＝趋势',
-      '趋势实现＋假信号 = 结束',
-      '拐点＋支撑 = 反转',
-      '拐点＋未支撑 = 诱饵',
+      '震荡(＜1）＋假信号＝趋势',
+      '震荡(＜1）＋止损 = 下一次',
+      '支撑 + 拐点 = 反转',
+      '未支撑＋拐点 = 诱饵',
       '指标：ma7/25 ema21。',
       '信号：三线齐飞(4个时间单位以内）',
       '趋势的反向不一定是反向的趋势，关键在于形态和支撑。',
       '纪律性第一，降低标准会放大风险。焦虑和冲动是最大的敌人。',
-      '一次性策略，止盈提醒。实现的后续不可预测。',
+      '一次性策略，止盈提醒(市价0.01）。实现的后续不可预测。',
       '止损固定，止盈两种情况，空间止盈2R/时间止盈10h。',
       '平常心，期待值不要太高。对自己宽容点，赢的执念是心魔。',
       '98%的等待时间和2%的有效决策，这是正确的节奏。',
@@ -2165,11 +2208,12 @@ const THEORY_RESERVE_SECTIONS = [
       '前因后果，主浪余波。',
       '资本的原始积累，后期会越来越容易。',
       '起点是三线齐飞形态，重点是止盈大。',
-      '碰到标准信号要梭哈，兼容所有情况。',
-      '1小时挂不上再启用平衡点挂单。',
+      '碰到标准信号要梭哈，兼容所有情况(严格策略，失败反开）。',
       '奇思妙想不可靠，所有的非严格策略都是无用功。',
       '要有两天开一单的心理准备。',
+      '酝酿久了，必出大行情。只做趋势大单，不做偷鸡小单。',
       '必出结果：止盈，止损，交叉。',
+      '严格模式＋止损反开，可以把综合胜率拉到90%以上。(高胜率低频率)',
     ],
   },
 ];
@@ -3554,6 +3598,41 @@ function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   if (cushioned == null) return formatAdminPriceFromValue(stopLoss, decimalPlaces) || '—';
   const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
   return formatTrimmedFixedDecimals(cushioned, decimals);
+}
+
+function buildAdminPlanOrderDisplay(row) {
+  const core = getTrendCorePrice(row);
+  const stop = getTrendStopPrice(row);
+  const capital = Number(getAdminTierFixedOpenCost(row));
+  const decimalPlaces = getAdminPriceDecimalPlacesFromRow(row);
+  if (core == null || stop == null || core === stop || !(capital > 0)) return null;
+  const trendSide = getTrendPositionSide(row);
+  const side = trendSide === 'short' ? 'long' : 'short';
+  const price = stop;
+  const planStop = core;
+  const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
+  const tpR = PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE / PLAN_ORDER_CAPITAL_FACTOR;
+  const tp = calcTakeProfit(price, planStop, tpR);
+  if (qtyRaw == null || !(qtyRaw > 0) || tp == null) return null;
+  return {
+    side,
+    price: formatAdminPriceFromValue(price, decimalPlaces) || formatTrimmedFixedDecimals(price, decimalPlaces),
+    quantity: formatQuantity(qtyRaw),
+    takeProfit: formatAdminPriceFromValue(tp, decimalPlaces) || formatTrimmedFixedDecimals(tp, decimalPlaces),
+    stopLoss: formatAdminPriceFromValue(planStop, decimalPlaces) || formatTrimmedFixedDecimals(planStop, decimalPlaces),
+  };
+}
+
+function renderAdminPlanOrderHtml(plan) {
+  if (!plan) return '';
+  return [
+    '<div class="admin-item__plan-order" aria-label="计划委托">',
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '价格', plan.price, '计划委托价格'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantity, '计划委托数量'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfit, '计划委托止盈'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLoss, '计划委托止损'),
+    '</div>',
+  ].join('');
 }
 
 function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLossLabel, {
@@ -5759,10 +5838,11 @@ function getAdminCurrentModeTagHtml(row) {
   const id = String(row?.id ?? '').trim();
   if (!id) return '';
   const syncing = updatingAdminViewModeIds.has(id);
+  const isPlan = isAdminPlanOrderView(row);
   const isCounter = isAdminCounterTrendView(row);
-  const canCycle = (isCounter || canShowCounterTrend(row)) && !syncing;
-  const label = isCounter ? '趋势力预测' : '趋势立项';
-  const mod = isCounter ? 'counter' : 'trend';
+  const canCycle = (isPlan || isCounter || canShowCounterTrend(row) || canShowPlanOrder(row)) && !syncing;
+  const label = isPlan ? '计划委托' : (isCounter ? '趋势力预测' : '趋势立项');
+  const mod = isPlan ? 'plan' : (isCounter ? 'counter' : 'trend');
   if (!canCycle) {
     return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
   }
@@ -5780,8 +5860,12 @@ function getAdminCurrentModeTagHtml(row) {
 
 
 function getNextCycledViewMode(row) {
-  if (isAdminCounterTrendView(row)) return STRATEGY_VIEW_MODE_TREND;
+  if (isAdminPlanOrderView(row)) return STRATEGY_VIEW_MODE_TREND;
+  if (isAdminCounterTrendView(row)) {
+    return canShowPlanOrder(row) ? STRATEGY_VIEW_MODE_PLAN : STRATEGY_VIEW_MODE_TREND;
+  }
   if (canShowCounterTrend(row)) return STRATEGY_VIEW_MODE_COUNTER;
+  if (canShowPlanOrder(row)) return STRATEGY_VIEW_MODE_PLAN;
   return null;
 }
 
@@ -5789,11 +5873,15 @@ function buildAdminListItemHtml(row) {
   const rawId = String(row?.id ?? '').trim();
   const id = escapeHtml(rawId);
   const sideRaw = String(row?.positionSide ?? '').trim();
-  const showCounterTrend = Boolean(rawId && isAdminCounterTrendView(row));
+  const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
+  const planOrder = showPlanOrder ? buildAdminPlanOrderDisplay(row) : null;
+  const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
   const showTierAssistView = Boolean(rawId && isAdminTierAssistView(row));
   const linkedTier = showTierAssistView ? buildLinkedTierAssistDisplay(row) : null;
   const baseSideMod = getPositionSideMod(sideRaw);
-  const sideMod = linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod;
+  const sideMod = planOrder
+    ? getPositionSideMod(planOrder.side)
+    : (linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod);
   const strategyType = getAdminStrategyTypeInfo(row);
   const isAssistStrategy = strategyType.type === 'assist';
   const isTierAssistStrategy = strategyType.type === 'tier_assist';
@@ -5874,6 +5962,7 @@ function buildAdminListItemHtml(row) {
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
     && strategyType.type === 'trend'
+    && !showPlanOrder
     && !showTierAssistView
     && !isAssistLikeStrategy
     && !isTierAssistStrategy,
@@ -5888,45 +5977,47 @@ function buildAdminListItemHtml(row) {
   const sideTagHtml = sideLabel
     ? `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="${sideLabel}">${sideLabel}</span>`
     : '';
-  const tableBodyHtml = [
-    renderAdminConcessionsHtml(concessions, stopLabel, {
-      priceDecimalPlaces,
-      assistLabels: isAssistLikeStrategy,
-      hideStopColumn: true,
-      selectableStrategyId: '',
-      isCurrentItem: (item) => isAdminConcessionCurrentItem(item, row),
-      // 趋势力预测：倍数由高到低；趋势立项/趋势辅助：本金多的在前
-      reverseOrder: showCounterTrend,
-      ...(isChaseTrend
-        ? {
-          formatRate: (rate) => getChaseConcessionLabel(rate, row),
-          sortByChaseCapitalDesc: true,
-          chaseSideOrRow: row,
-        }
-        : {}),
-      ...(showCounterTrend
-        ? {
-          formatRate: formatCounterTrendRate,
-          rateHeaderLabel: '倍数',
-          actionsHeaderHtml: renderCounterTrendFoldLinkHtml(rawId),
-        }
-        : {}),
-    }),
-    // 游客不展示止盈小 / 止盈大 / 止损
-    (showCounterTrend || guestReadOnly)
-      ? ''
-      : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLabel, {
-        stopLossCopyLabel: buildStopLossCopyLabel(
-          isAssistLikeStrategy
-            ? (row?.inputStopLoss ?? row?.entryPrice)
-            : row?.entryPrice,
-          isAssistLikeStrategy
-            ? (row?.inputPrice ?? row?.stopLossPrice)
-            : row?.stopLossPrice,
-          priceDecimalPlaces,
-        ),
+  const tableBodyHtml = showPlanOrder
+    ? renderAdminPlanOrderHtml(planOrder)
+    : [
+      renderAdminConcessionsHtml(concessions, stopLabel, {
+        priceDecimalPlaces,
+        assistLabels: isAssistLikeStrategy,
+        hideStopColumn: true,
+        selectableStrategyId: '',
+        isCurrentItem: (item) => isAdminConcessionCurrentItem(item, row),
+        // 趋势力预测：倍数由高到低；趋势立项/趋势辅助：本金多的在前
+        reverseOrder: showCounterTrend,
+        ...(isChaseTrend
+          ? {
+            formatRate: (rate) => getChaseConcessionLabel(rate, row),
+            sortByChaseCapitalDesc: true,
+            chaseSideOrRow: row,
+          }
+          : {}),
+        ...(showCounterTrend
+          ? {
+            formatRate: formatCounterTrendRate,
+            rateHeaderLabel: '倍数',
+            actionsHeaderHtml: renderCounterTrendFoldLinkHtml(rawId),
+          }
+          : {}),
       }),
-  ].join('');
+      // 游客不展示止盈小 / 止盈大 / 止损
+      (showCounterTrend || guestReadOnly)
+        ? ''
+        : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLabel, {
+          stopLossCopyLabel: buildStopLossCopyLabel(
+            isAssistLikeStrategy
+              ? (row?.inputStopLoss ?? row?.entryPrice)
+              : row?.entryPrice,
+            isAssistLikeStrategy
+              ? (row?.inputPrice ?? row?.stopLossPrice)
+              : row?.stopLossPrice,
+            priceDecimalPlaces,
+          ),
+        }),
+    ].join('');
   const timeRange = showTimeMeta
     ? escapeHtml(formatAdminTimeRange(startAt, endAt))
     : '';
@@ -5989,7 +6080,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -7990,7 +8081,7 @@ if (adminListEl) {
       if (!row) return;
       const nextMode = getNextCycledViewMode(row);
       if (!nextMode) {
-        showToast('当前单据无法切换趋势力预测');
+        showToast('当前单据无法切换模式');
         return;
       }
       setAdminStrategyViewMode(id, row, nextMode);
