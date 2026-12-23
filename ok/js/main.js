@@ -3242,6 +3242,7 @@ function updateSaveButtonLabels() {
     assistBtn.dataset.defaultLabel = label;
   }
   syncFrontModeSwitchLock();
+  syncRemarkField();
 }
 
 function getStartSlotValueFromRow(row) {
@@ -3252,9 +3253,19 @@ function getStartSlotValueFromRow(row) {
   return formatStartSlotValue(floorDateToStep(startAt, stepMinutes));
 }
 
+/** 备注仅修改单据时可见；新建不展示 */
+function syncRemarkField() {
+  const field = document.getElementById('remark-field');
+  if (field) field.hidden = !editingStrategyId;
+}
+
 function getStrategyDescription(scope = getFrontFormScope()) {
   const normalized = scope === 'assist' ? scope : 'trend';
-  if (normalized === 'trend') return '';
+  if (normalized === 'trend') {
+    if (!editingStrategyId) return '';
+    const remarkEl = document.getElementById('remark-input');
+    return String(remarkEl?.value ?? editingStrategyPreserve?.description ?? '').trim();
+  }
   if (editingStrategyId && editingStrategyPreserve) {
     return String(editingStrategyPreserve.description ?? '').trim();
   }
@@ -3272,8 +3283,10 @@ function getSubmitStrategyName() {
 function populateTrendFormFromRow(row) {
   const openEl = document.getElementById('open-price-input');
   const stopEl = document.getElementById('stop-price-input');
+  const remarkEl = document.getElementById('remark-input');
   if (openEl) openEl.value = String(row?.inputPrice ?? '').trim();
   if (stopEl) stopEl.value = String(row?.inputStopLoss ?? '').trim();
+  if (remarkEl) remarkEl.value = String(row?.description ?? '').trim();
   setFrontTimeframeMode(row?.timeframe || getConfiguredDefaultTimeframe(), { refresh: false, scope: 'trend' });
   const startSlot = getStartSlotValueFromRow(row);
   setStartTimeUserPicked(true, 'trend');
@@ -3403,6 +3416,17 @@ function getTimeframeTagHtml(timeframe) {
 function formatStrategyCardTitle(name) {
   const base = String(name || '未命名').trim() || '未命名';
   return /[A-Z]/.test(base) ? base.toLowerCase() : base;
+}
+
+function renderAdminDescriptionHtml(description) {
+  const text = String(description ?? '').trim();
+  if (!text) return '';
+  return [
+    `<div class="admin-item__desc" aria-label="备注：${escapeHtml(text)}">`,
+    '<span class="admin-item__desc-label">备注：</span>',
+    `<p class="admin-item__desc-text">${escapeHtml(text)}</p>`,
+    '</div>',
+  ].join('');
 }
 
 function formatAdminCardTitlePlain(name) {
@@ -4684,6 +4708,8 @@ function resetFrontPage() {
   rebuildStartTimeOptions(null, { scope: 'trend' });
   if (openInput) openInput.value = '';
   if (stopInput) stopInput.value = '';
+  const remarkEl = document.getElementById('remark-input');
+  if (remarkEl) remarkEl.value = '';
   const errEl = document.getElementById('error');
   if (errEl) errEl.textContent = '';
   clearStrategyState();
@@ -6126,6 +6152,11 @@ function buildAdminListItemHtml(row) {
         '</div>',
         '</div>',
       ].join(''),
+    renderAdminDescriptionHtml(
+      isTierAssistStrategy
+        ? stripTierAssistMetaDescription(row?.description)
+        : row?.description,
+    ),
     '</div>',
     '</article>',
   ].join('');

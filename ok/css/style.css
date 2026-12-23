@@ -1003,6 +1003,36 @@ body.guest-mode .admin-more {
   border-top: 1px solid var(--border-soft);
 }
 
+.admin-item__desc {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+  margin: 0;
+  padding: 6px var(--admin-tier-pad-x, 8px) 7px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.admin-item__desc-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.admin-item__desc-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .admin-item__modes {
   display: flex;
   align-items: center;
@@ -2784,6 +2814,10 @@ span.admin-outcome-btn {
   resize: vertical;
   line-height: 1.4;
   font-family: inherit;
+}
+
+#remark-field[hidden] {
+  display: none !important;
 }
 
 .field--spaced {
