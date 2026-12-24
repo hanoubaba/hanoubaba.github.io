@@ -3242,7 +3242,6 @@ function updateSaveButtonLabels() {
     assistBtn.dataset.defaultLabel = label;
   }
   syncFrontModeSwitchLock();
-  syncRemarkField();
 }
 
 function getStartSlotValueFromRow(row) {
@@ -3253,16 +3252,169 @@ function getStartSlotValueFromRow(row) {
   return formatStartSlotValue(floorDateToStep(startAt, stepMinutes));
 }
 
-/** 备注仅修改单据时可见；新建不展示 */
-function syncRemarkField() {
-  const field = document.getElementById('remark-field');
-  if (field) field.hidden = !editingStrategyId;
+/** 开单建议：来自历史单据统计（空间 ≥1.1% 胜率约 90%，0.7%~1.0% 约 29%；日开单 >2 或间隔过短胜率明显下降） */
+const ORDER_ADVICE_RULES = {
+  minSpacePct: 1.1,
+  lowWinSpaceMin: 0.7,
+  lowWinSpaceMax: 1.0,
+  maxDailyOrders: 2,
+  minGapHours: 12,
+  lossStreakPause: 2,
+  lossPauseHours: 24,
+};
+const ORDER_ADVICE_HISTORY_TTL_MS = 60 * 1000;
+const ORDER_ADVICE_TAG_RE = /^【(合格|注意|不合格)】/;
+let orderAdviceHistory = { rows: [], fetchedAt: 0 };
+let orderAdviceRequestId = 0;
+
+/** 时间以单据开始时间为准，缺失时回退创建时间 */
+async function fetchOrderAdviceHistory({ force = false } = {}) {
+  if (!force && Date.now() - orderAdviceHistory.fetchedAt < ORDER_ADVICE_HISTORY_TTL_MS) {
+    return orderAdviceHistory.rows;
+  }
+  const params = [
+    'select=id,start_at,created_at,outcome_status',
+    `view_mode=eq.${STRATEGY_VIEW_MODE_TREND}`,
+    'order=created_at.desc',
+    'limit=100',
+  ];
+  const res = await supabaseFetch(`${STRATEGIES_ENDPOINT}?${params.join('&')}`, {
+    headers: getSupabaseHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const list = await res.json();
+  const rows = (Array.isArray(list) ? list : [])
+    .map((row) => ({
+      id: String(row?.id ?? ''),
+      startAt: new Date(row?.start_at || row?.created_at),
+      outcomeStatus: row?.outcome_status,
+    }))
+    .filter((row) => Number.isFinite(row.startAt.getTime()));
+  orderAdviceHistory = { rows, fetchedAt: Date.now() };
+  return rows;
+}
+
+function formatAdviceHours(hours) {
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} 分钟`;
+  return `${Number(hours.toFixed(1))} 小时`;
+}
+
+/**
+ * startAt：本单开始时间；history 为 null 表示历史获取失败，只评估空间。
+ * 只与开始时间早于本单的单据比较，修改时排除自身。
+ */
+function buildOrderAdviceText({ open, stop, history, startAt = new Date(), excludeId = '' }) {
+  const R = ORDER_ADVICE_RULES;
+  const items = [];
+  const spacePct = (Math.abs(open - stop) / open) * 100;
+  const spaceLabel = `${Number(spacePct.toFixed(2))}%`;
+  if (spacePct >= R.minSpacePct) {
+    items.push({ level: 0, text: `空间 ${spaceLabel}：达到 ≥${R.minSpacePct}% 门槛，历史胜率约 90%` });
+  } else if (spacePct >= R.lowWinSpaceMin && spacePct <= R.lowWinSpaceMax) {
+    items.push({ level: 2, text: `空间 ${spaceLabel}：处于 ${R.lowWinSpaceMin}%~${R.lowWinSpaceMax}% 低胜率区，历史胜率约 29%` });
+  } else if (spacePct > R.lowWinSpaceMax) {
+    items.push({ level: 1, text: `空间 ${spaceLabel}：接近 ${R.minSpacePct}% 门槛，偏临界` });
+  } else {
+    items.push({ level: 1, text: `空间 ${spaceLabel}：低于 ${R.lowWinSpaceMin}%，空间偏小且样本少` });
+  }
+
+  if (history) {
+    const prior = history
+      .filter((row) => row.id !== excludeId && row.startAt < startAt)
+      .sort((x, y) => y.startAt - x.startAt);
+    const dayStart = new Date(startAt.getFullYear(), startAt.getMonth(), startAt.getDate());
+    const dayIndex = prior.filter((row) => row.startAt >= dayStart).length + 1;
+    items.push(dayIndex > R.maxDailyOrders
+      ? { level: 2, text: `当日第 ${dayIndex} 单：超过每天 ${R.maxDailyOrders} 单上限，第 3 单起历史胜率明显下降` }
+      : { level: 0, text: `当日第 ${dayIndex} 单：在每天 ${R.maxDailyOrders} 单以内` });
+
+    const last = prior[0];
+    if (last) {
+      const gapHours = (startAt - last.startAt) / 3600000;
+      items.push(gapHours < R.minGapHours
+        ? { level: 1, text: `距上一单开始 ${formatAdviceHours(gapHours)}：建议间隔 ≥${R.minGapHours} 小时` }
+        : { level: 0, text: `距上一单开始 ${formatAdviceHours(gapHours)}：间隔充足` });
+    } else {
+      items.push({ level: 0, text: '此前无单据' });
+    }
+
+    const settled = prior.filter((row) => row.outcomeStatus === 'profit' || row.outcomeStatus === 'loss');
+    let lossStreak = 0;
+    while (lossStreak < settled.length && settled[lossStreak].outcomeStatus === 'loss') lossStreak += 1;
+    if (lossStreak >= R.lossStreakPause) {
+      const sinceLossHours = (startAt - settled[0].startAt) / 3600000;
+      items.push(sinceLossHours < R.lossPauseHours
+        ? { level: 2, text: `此前连亏 ${lossStreak} 单：建议暂停一天再开` }
+        : { level: 1, text: `此前连亏 ${lossStreak} 单：已暂停超过一天，注意控制节奏` });
+    }
+  } else {
+    items.push({ level: 1, text: '开单频率：历史单据获取失败，未评估' });
+  }
+
+  const worst = Math.max(...items.map((item) => item.level));
+  const conclusion = ['建议开单', '谨慎开单', '不建议开单'][worst];
+  const tags = ['【合格】', '【注意】', '【不合格】'];
+  return [`开单评测：${conclusion}`, ...items.map((item) => `${tags[item.level]}${item.text}`)].join('\n');
+}
+
+/** 去掉备注里已有的评测块，保留其余手写内容 */
+function stripOrderAdviceText(text) {
+  const lines = String(text ?? '').split('\n');
+  const kept = [];
+  let inAdvice = false;
+  lines.forEach((line) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('开单评测：')) {
+      inAdvice = true;
+      return;
+    }
+    if (inAdvice && ORDER_ADVICE_TAG_RE.test(trimmed)) return;
+    inAdvice = false;
+    kept.push(line);
+  });
+  return kept.join('\n').trim();
+}
+
+function setRemarkAdviceText(adviceText) {
+  const remarkEl = document.getElementById('remark-input');
+  if (!remarkEl) return;
+  const rest = stripOrderAdviceText(remarkEl.value);
+  remarkEl.value = [adviceText, rest].filter(Boolean).join('\n');
+}
+
+function clearOrderAdvice() {
+  orderAdviceRequestId += 1;
+  setRemarkAdviceText('');
+}
+
+function getTrendStartAtForAdvice() {
+  const sel = getStartTimeFieldEls('trend').sel;
+  const value = sel && 'value' in sel ? String(sel.value).trim() : '';
+  return (value && getStartDateTime(value)) || new Date();
+}
+
+async function refreshOrderAdvice(open, stop, { force = false } = {}) {
+  const requestId = ++orderAdviceRequestId;
+  const excludeId = String(editingStrategyId ?? '');
+  let history = null;
+  try {
+    history = await fetchOrderAdviceHistory({ force });
+  } catch (err) {
+    logSave('warn', '开单评测：历史单据获取失败', { message: err?.message || String(err) });
+  }
+  if (requestId !== orderAdviceRequestId) return;
+  setRemarkAdviceText(buildOrderAdviceText({
+    open,
+    stop,
+    history,
+    startAt: getTrendStartAtForAdvice(),
+    excludeId,
+  }));
 }
 
 function getStrategyDescription(scope = getFrontFormScope()) {
   const normalized = scope === 'assist' ? scope : 'trend';
   if (normalized === 'trend') {
-    if (!editingStrategyId) return '';
     const remarkEl = document.getElementById('remark-input');
     return String(remarkEl?.value ?? editingStrategyPreserve?.description ?? '').trim();
   }
@@ -3383,6 +3535,7 @@ function startEditStrategy(row, { focusId = '' } = {}) {
 function clearStrategyState() {
   currentStrategyCopyText = '';
   currentStrategyRecord = null;
+  clearOrderAdvice();
 }
 
 function setStrategyState(strategy) {
@@ -4647,6 +4800,7 @@ function generate() {
   }
   const strategy = buildStrategy(open, stop, startTime, startTimeLabel, openCost, priceDecimals, tradeMode);
   setStrategyState(strategy);
+  refreshOrderAdvice(open, stop);
   logSave('info', '策略已生成，可保存', {
     strategyName: strategy.record?.strategyName,
     hasCopyText: Boolean(strategy.copyText),
@@ -5020,6 +5174,40 @@ async function fetchRecent10Stats() {
     openedCount: dbNumber(row?.opened_count),
     winRate: dbNumber(row?.win_rate),
     openRate: dbNumber(row?.open_rate),
+  };
+}
+
+function getLocalMonthRange(now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return { start, end };
+}
+
+/** 本月：按创建时间落在本地自然月内，口径与全部单据一致 */
+async function fetchCurrentMonthStats(now = new Date()) {
+  const { start, end } = getLocalMonthRange(now);
+  const params = [
+    'select=outcome_status',
+    `created_at=gte.${encodeURIComponent(start.toISOString())}`,
+    `created_at=lt.${encodeURIComponent(end.toISOString())}`,
+  ];
+  const res = await supabaseFetch(`${STRATEGIES_ENDPOINT}?${params.join('&')}`, {
+    headers: getSupabaseHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const rows = await res.json();
+  const list = Array.isArray(rows) ? rows : [];
+  const profitCount = list.filter((row) => row?.outcome_status === 'profit').length;
+  const lossCount = list.filter((row) => row?.outcome_status === 'loss').length;
+  const openedCount = profitCount + lossCount;
+  const totalCount = list.length;
+  return {
+    totalCount,
+    profitCount,
+    lossCount,
+    openedCount,
+    winRate: openedCount > 0 ? (profitCount / openedCount) * 100 : 0,
+    openRate: totalCount > 0 ? (openedCount / totalCount) * 100 : 0,
   };
 }
 
@@ -5699,18 +5887,25 @@ function renderAdminStats(stats = {}) {
 async function renderWinratePage() {
   const hintEl = document.getElementById('winrate-hint');
   const allEl = document.getElementById('winrate-stats');
+  const monthEl = document.getElementById('winrate-month-stats');
+  const monthTitleEl = document.getElementById('winrate-month-title');
   const recentEl = document.getElementById('winrate-recent-stats');
+  const now = new Date();
+  if (monthTitleEl) monthTitleEl.textContent = `本月单据（${now.getMonth() + 1}月）`;
   if (hintEl) hintEl.textContent = '加载中…';
   try {
-    const [allStats, recentStats] = await Promise.all([
+    const [allStats, monthStats, recentStats] = await Promise.all([
       fetchStrategyStats('all', { ignoreAdminFilters: true }),
+      fetchCurrentMonthStats(now),
       fetchRecent10Stats(),
     ]);
     renderStatsCards(allEl, allStats, { showOpenRate: true });
+    renderStatsCards(monthEl, monthStats, { showOpenRate: true });
     renderStatsCards(recentEl, recentStats, { showOpenRate: false });
     if (hintEl) hintEl.textContent = '';
   } catch (err) {
     if (allEl) allEl.innerHTML = '';
+    if (monthEl) monthEl.innerHTML = '';
     if (recentEl) recentEl.innerHTML = '';
     if (hintEl) hintEl.textContent = String(err?.message || '统计加载失败').slice(0, 80);
   }
@@ -7681,6 +7876,9 @@ async function copyStrategyOutput() {
       flashCopyStrategyBtn(btn, '保存失败');
       return;
     }
+    const adviceOpen = Number(currentStrategyRecord.inputPrice);
+    const adviceStop = Number(currentStrategyRecord.inputStopLoss);
+    if (adviceOpen > 0 && adviceStop > 0) await refreshOrderAdvice(adviceOpen, adviceStop, { force: true });
     const record = enrichStrategyRecordForSubmit({
       ...currentStrategyRecord,
       strategyName: name,

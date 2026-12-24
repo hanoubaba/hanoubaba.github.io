@@ -2816,10 +2816,6 @@ span.admin-outcome-btn {
   font-family: inherit;
 }
 
-#remark-field[hidden] {
-  display: none !important;
-}
-
 .field--spaced {
   margin-top: 8px;
 }

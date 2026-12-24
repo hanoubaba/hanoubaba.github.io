@@ -86,9 +86,9 @@
         <input id="stop-price-input" class="field-input" inputmode="decimal" autocomplete="off" />
       </label>
 
-      <label id="remark-field" class="field field--spaced" hidden>
+      <label id="remark-field" class="field field--spaced">
         <span class="field-label">备注</span>
-        <textarea id="remark-input" class="field-input field-input--textarea" rows="2" autocomplete="off"></textarea>
+        <textarea id="remark-input" class="field-input field-input--textarea" rows="5" autocomplete="off"></textarea>
       </label>
 
       <p id="error" class="error" role="alert" aria-live="polite"></p>
@@ -164,6 +164,8 @@
       </div>
       <h3 class="stats-section-title">全部单据</h3>
       <div id="winrate-stats" class="admin-stats" aria-live="polite"></div>
+      <h3 id="winrate-month-title" class="stats-section-title">本月单据</h3>
+      <div id="winrate-month-stats" class="admin-stats" aria-live="polite"></div>
       <h3 class="stats-section-title">最近 10 单</h3>
       <div id="winrate-recent-stats" class="admin-stats" aria-live="polite"></div>
       <p id="winrate-hint" class="config-hint" aria-live="polite"></p>
