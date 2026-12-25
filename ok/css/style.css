@@ -1006,11 +1006,50 @@ body.guest-mode .admin-more {
 
 .admin-item__desc {
   display: flex;
-  align-items: flex-start;
-  gap: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   margin: 0;
   padding: 6px var(--admin-tier-pad-x, 8px) 7px;
   border-top: 1px solid var(--border-soft);
+}
+
+.admin-item__advice {
+  appearance: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-item__advice-summary,
+.admin-item__advice-detail {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.admin-item__advice-detail {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.admin-item__advice-hint {
+  flex: none;
+  color: var(--primary-deep);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
 }
 
 .admin-item__desc-text {
@@ -1315,29 +1354,6 @@ button.admin-item__title--mode-cycle.is-syncing {
 .admin-item__grade--premium {
   color: #854d0e;
   background: #fde047;
-}
-
-.admin-calendar-btn {
-  appearance: none;
-  flex: none;
-  margin: 0;
-  height: calc(11px * 1.2 + 8px + 2px);
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--primary-deep);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.admin-calendar-btn:focus-visible {
-  outline: 2px solid var(--primary-deep);
-  outline-offset: 1px;
 }
 
 .admin-time-status {
