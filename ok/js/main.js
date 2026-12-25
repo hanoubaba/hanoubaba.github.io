@@ -1299,11 +1299,6 @@ function buildTrendAdminConcessions(row) {
 const STRATEGY_VIEW_MODE_TREND = 'trend';
 const STRATEGY_VIEW_MODE_COUNTER = 'counter_trend';
 const STRATEGY_VIEW_MODE_TIER_ASSIST = 'tier_assist';
-const STRATEGY_VIEW_MODE_PLAN = 'plan_order';
-/** 计划委托：数量按配置本金的 50% 计风险 */
-const PLAN_ORDER_CAPITAL_FACTOR = 0.5;
-/** 计划委托：止盈盈利按配置本金的 4.5 倍 */
-const PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE = 4.5;
 
 function normalizeStrategyViewMode(value) {
   if (value === STRATEGY_VIEW_MODE_COUNTER) return STRATEGY_VIEW_MODE_COUNTER;
@@ -1678,36 +1673,8 @@ function buildAssistConcessionsFromRow(row) {
   return buildAssistConcessionItems(from, to, null, decimalPlaces, getAssistDisplayTierOpenCost(row));
 }
 
-function getTrendCorePrice(row) {
-  return toNumber(row?.inputPrice ?? row?.entryPrice);
-}
-
-function getTrendStopPrice(row) {
-  return toNumber(row?.stopLossPrice ?? row?.inputStopLoss);
-}
-
-function canShowPlanOrder(row) {
-  if (getAdminStrategyTypeInfo(row).type !== 'trend') return false;
-  const core = getTrendCorePrice(row);
-  const stop = getTrendStopPrice(row);
-  return core != null && stop != null && core !== stop;
-}
-
-function isAdminPlanOrderView(row) {
-  return canShowPlanOrder(row)
-    && normalizeViewState(row?.viewState).adminPlanOrder === true;
-}
-
-function withAdminPlanOrderFlag(viewState, enabled) {
-  const next = { ...normalizeViewState(viewState) };
-  if (enabled) next.adminPlanOrder = true;
-  else delete next.adminPlanOrder;
-  return next;
-}
-
 function isAdminCounterTrendView(row) {
-  return !isAdminPlanOrderView(row)
-    && canShowCounterTrend(row)
+  return canShowCounterTrend(row)
     && normalizeStrategyViewMode(row?.viewMode) === STRATEGY_VIEW_MODE_COUNTER;
 }
 
@@ -1776,15 +1743,9 @@ function arrangeLinkedTierAssistRows(rows) {
 
 async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {}) {
   const id = String(strategyId ?? '').trim();
-  const requested = String(nextViewMode ?? '').trim();
-  const nextIsPlan = requested === STRATEGY_VIEW_MODE_PLAN;
-  const nextMode = nextIsPlan ? STRATEGY_VIEW_MODE_TREND : coerceSupportedViewMode(nextViewMode);
+  const nextMode = coerceSupportedViewMode(nextViewMode);
   if (!id || updatingAdminViewModeIds.has(id)) return false;
   if (normalizeStrategyViewMode(nextViewMode) === STRATEGY_VIEW_MODE_TIER_ASSIST) {
-    return false;
-  }
-  if (nextIsPlan && !canShowPlanOrder(row)) {
-    showToast('当前单据无法切换计划委托');
     return false;
   }
   if (nextMode === STRATEGY_VIEW_MODE_COUNTER && !canShowCounterTrend(row)) {
@@ -1793,10 +1754,9 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
   }
   const prevViewMode = normalizeStrategyViewMode(row?.viewMode);
   const prevViewState = normalizeViewState(row?.viewState);
-  const baseViewState = extra.viewState !== undefined
+  const nextViewState = extra.viewState !== undefined
     ? normalizeViewState(extra.viewState)
     : prevViewState;
-  const nextViewState = withAdminPlanOrderFlag(baseViewState, nextIsPlan);
   const viewStateChanged = JSON.stringify(nextViewState) !== JSON.stringify(prevViewState);
   if (prevViewMode === nextMode && !viewStateChanged) return true;
 
@@ -1810,7 +1770,7 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
   let ok = true;
   try {
     const patch = { viewMode: nextMode };
-    if (viewStateChanged || extra.viewState !== undefined || nextIsPlan || prevViewState.adminPlanOrder === true) {
+    if (viewStateChanged || extra.viewState !== undefined) {
       patch.viewState = nextViewState;
     }
     await updateStrategyView(id, patch);
@@ -1904,7 +1864,7 @@ const METHODOLOGY_SECTIONS = [
       '大趋势参考(4h/1d)，小趋势切入(15m)，三线统一齐飞就是机会',
       '选择标的方向要保持与大盘方向一致,反向会显得无力',
       '等待就是最快的前行',
-      '正确方向上的真信号，最小止盈积累本金。不猜顶底，幅度小就挂计划委托，幅度大就等待反转。',
+      '正确方向上的真信号，最小止盈积累本金。不猜顶底，幅度大就等待反转。',
       '黄线为基准，提前准备数据',
       '不期待单边大行情，全作为震荡小行情，赚有限利润（现实点）',
       '同质化行情，只选择交易量最大的标的',
@@ -2267,7 +2227,7 @@ const AI_ANALYSIS_SECTIONS = [
       '止损反开｜符合开单限制的单：止盈 1R~9R 全部亏损（-17.6 ~ -24.2），胜率只有 26%~36%。好信号打到止损多是插针洗盘，之后趋势继续，反开单又被打回核心点位。',
       '止损反开｜不符合开单限制的单：止盈 1R~3R 合计都在 0 附近；止盈 9R +6.6，但 2025 年 +10.4、2026 年 -3.8，靠少数大单，不稳定。按不符合原因拆分（周末 / 低波动 / EMA21 逆侧）也没有两年都为正的组。',
       '止盈反开：所有分组都亏损（全部 -20.2，符合限制 -3.5，不符合 -16.7）；按波动、RSI、方向、空间拆分，没有一组两年都为正。',
-      '综合结论：两种反开都不建议操作。不符合限制的单，最优做法是不开（0R），改做止损反开也只是约 0R，还多付手续费、多占精力；止盈反开稳定亏损。计划委托里的反开价格只作参考。',
+      '综合结论：两种反开都不建议操作。不符合限制的单，最优做法是不开（0R），改做止损反开也只是约 0R，还多付手续费、多占精力；止盈反开稳定亏损。',
     ],
   },
   {
@@ -4018,76 +3978,6 @@ function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   if (cushioned == null) return formatAdminPriceFromValue(stopLoss, decimalPlaces) || '—';
   const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
   return formatTrimmedFixedDecimals(cushioned, decimals);
-}
-
-function buildAdminPlanOrderDisplay(row) {
-  const core = getTrendCorePrice(row);
-  const stop = getTrendStopPrice(row);
-  const capital = Number(getAdminTierFixedOpenCost(row));
-  const decimalPlaces = getAdminPriceDecimalPlacesFromRow(row);
-  if (core == null || stop == null || core === stop || !(capital > 0)) return null;
-  const trendSide = getTrendPositionSide(row);
-  const side = trendSide === 'short' ? 'long' : 'short';
-  const price = stop;
-  const planStop = core;
-  const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
-  const tpR = PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE / PLAN_ORDER_CAPITAL_FACTOR;
-  const tp = calcTakeProfit(price, planStop, tpR);
-  if (qtyRaw == null || !(qtyRaw > 0) || tp == null) return null;
-  return {
-    side,
-    price: formatAdminPriceFromValue(price, decimalPlaces) || formatTrimmedFixedDecimals(price, decimalPlaces),
-    quantity: formatQuantity(qtyRaw),
-    takeProfit: formatAdminPriceFromValue(tp, decimalPlaces) || formatTrimmedFixedDecimals(tp, decimalPlaces),
-    stopLoss: formatAdminPriceFromValue(planStop, decimalPlaces) || formatTrimmedFixedDecimals(planStop, decimalPlaces),
-    success: buildAdminSuccessPlanOrderDisplay(row, side, capital, decimalPlaces),
-  };
-}
-
-/** 止盈反开：止盈大处反向开单，止损再往外 1R，止盈回到止盈小；R = |开仓价 - 止损价| */
-function buildAdminSuccessPlanOrderDisplay(row, side, capital, decimalPlaces) {
-  const entry = toNumber(row?.entryPrice);
-  const stop = toNumber(row?.stopLossPrice);
-  if (entry == null || stop == null || entry === stop) return null;
-  const chase = isChaseStrategyRow(row);
-  const smallR = chase ? getChaseTakeProfitSmallR(row) : REF_TAKE_PROFIT_R;
-  const largeR = chase ? getChaseTakeProfitLargeR(row) : BEST_TAKE_PROFIT_R;
-  const price = normalizeReferenceTakeProfitPrice(calcTakeProfit(entry, stop, largeR));
-  const planStop = normalizeReferenceTakeProfitPrice(calcTakeProfit(entry, stop, largeR + 1));
-  const tp = normalizeReferenceTakeProfitPrice(calcTakeProfit(entry, stop, smallR));
-  if (price == null || planStop == null || tp == null || price === planStop) return null;
-  const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
-  if (qtyRaw == null || !(qtyRaw > 0)) return null;
-  const fmt = (value) => formatAdminPriceFromValue(value, decimalPlaces) || formatTrimmedFixedDecimals(value, decimalPlaces);
-  return {
-    side,
-    price: fmt(price),
-    quantity: formatQuantity(qtyRaw),
-    takeProfit: fmt(tp),
-    stopLoss: fmt(planStop),
-  };
-}
-
-function renderAdminPlanOrderGridHtml(plan, title) {
-  return [
-    `<p class="admin-item__plan-title">${escapeHtml(title)}</p>`,
-    `<div class="admin-item__plan-order" aria-label="${escapeHtml(title)}">`,
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '价格', plan.price, `${title}价格`),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantity, `${title}数量`),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfit, `${title}止盈`),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLoss, `${title}止损`),
-    '</div>',
-  ].join('');
-}
-
-function renderAdminPlanOrderHtml(plan) {
-  if (!plan) return '';
-  return [
-    '<div class="admin-item__plan-group" aria-label="计划委托">',
-    renderAdminPlanOrderGridHtml(plan, '止损反开'),
-    plan.success ? renderAdminPlanOrderGridHtml(plan.success, '止盈反开') : '',
-    '</div>',
-  ].join('');
 }
 
 function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLossLabel, {
@@ -6323,11 +6213,10 @@ function getAdminCurrentModeTagHtml(row) {
   const id = String(row?.id ?? '').trim();
   if (!id) return '';
   const syncing = updatingAdminViewModeIds.has(id);
-  const isPlan = isAdminPlanOrderView(row);
   const isCounter = isAdminCounterTrendView(row);
-  const canCycle = (isPlan || isCounter || canShowCounterTrend(row) || canShowPlanOrder(row)) && !syncing;
-  const label = isPlan ? '计划委托' : (isCounter ? '趋势力预测' : '趋势立项');
-  const mod = isPlan ? 'plan' : (isCounter ? 'counter' : 'trend');
+  const canCycle = (isCounter || canShowCounterTrend(row)) && !syncing;
+  const label = isCounter ? '趋势力预测' : '趋势立项';
+  const mod = isCounter ? 'counter' : 'trend';
   if (!canCycle) {
     return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
   }
@@ -6345,12 +6234,8 @@ function getAdminCurrentModeTagHtml(row) {
 
 
 function getNextCycledViewMode(row) {
-  if (isAdminPlanOrderView(row)) return STRATEGY_VIEW_MODE_TREND;
-  if (isAdminCounterTrendView(row)) {
-    return canShowPlanOrder(row) ? STRATEGY_VIEW_MODE_PLAN : STRATEGY_VIEW_MODE_TREND;
-  }
+  if (isAdminCounterTrendView(row)) return STRATEGY_VIEW_MODE_TREND;
   if (canShowCounterTrend(row)) return STRATEGY_VIEW_MODE_COUNTER;
-  if (canShowPlanOrder(row)) return STRATEGY_VIEW_MODE_PLAN;
   return null;
 }
 
@@ -6358,15 +6243,11 @@ function buildAdminListItemHtml(row) {
   const rawId = String(row?.id ?? '').trim();
   const id = escapeHtml(rawId);
   const sideRaw = String(row?.positionSide ?? '').trim();
-  const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
-  const planOrder = showPlanOrder ? buildAdminPlanOrderDisplay(row) : null;
-  const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
+  const showCounterTrend = Boolean(rawId && isAdminCounterTrendView(row));
   const showTierAssistView = Boolean(rawId && isAdminTierAssistView(row));
   const linkedTier = showTierAssistView ? buildLinkedTierAssistDisplay(row) : null;
   const baseSideMod = getPositionSideMod(sideRaw);
-  const sideMod = planOrder
-    ? getPositionSideMod(planOrder.side)
-    : (linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod);
+  const sideMod = linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod;
   const strategyType = getAdminStrategyTypeInfo(row);
   const isAssistStrategy = strategyType.type === 'assist';
   const isTierAssistStrategy = strategyType.type === 'tier_assist';
@@ -6447,7 +6328,6 @@ function buildAdminListItemHtml(row) {
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
     && strategyType.type === 'trend'
-    && !showPlanOrder
     && !showTierAssistView
     && !isAssistLikeStrategy
     && !isTierAssistStrategy,
@@ -6462,9 +6342,7 @@ function buildAdminListItemHtml(row) {
   const sideTagHtml = sideLabel
     ? `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="${sideLabel}">${sideLabel}</span>`
     : '';
-  const tableBodyHtml = showPlanOrder
-    ? renderAdminPlanOrderHtml(planOrder)
-    : [
+  const tableBodyHtml = [
       renderAdminConcessionsHtml(concessions, stopLabel, {
         priceDecimalPlaces,
         assistLabels: isAssistLikeStrategy,
@@ -6565,7 +6443,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
