@@ -196,8 +196,8 @@ function getCurrentTimeSlot(stepMinutes) {
   return formatStartSlotValue(floorDateToStep(new Date(), stepMinutes));
 }
 
-/** 开始时间可选范围：当前格往前 10 小时；不含未来时间段 */
-const START_TIME_LOOKBACK_HOURS = 10;
+/** 开始时间可选范围：当前格往前 12 小时；不含未来时间段 */
+const START_TIME_LOOKBACK_HOURS = 12;
 const BUILTIN_DEFAULT_TIMEFRAME = '4h';
 const DEFAULT_TIMEFRAME_OPTIONS = ['15m', '1h', '4h', '8h', '1d'];
 const DEFAULT_TIMEFRAME_STORAGE_KEY = 'ok_default_timeframe';
@@ -471,8 +471,8 @@ const OPEN_COST_TOTAL_PREMIUM_LEVELS = [500, 1000];
 const TAKE_PROFIT_R_MULTIPLE = 1;
 const BEST_TAKE_PROFIT_R = 4.5;
 const STRATEGY_DURATION_PERIODS = 9;
-/** 追模式（15m）：结束时间 = 开始 + 40 个时间维度周期（10 小时） */
-const STRATEGY_DURATION_PERIODS_15M = 40;
+/** 追模式（15m）：结束时间 = 开始 + 48 个时间维度周期（12 小时） */
+const STRATEGY_DURATION_PERIODS_15M = 48;
 const ASSIST_DURATION_PERIODS = 3;
 const ASSIST_TAKE_PROFIT_MULTIPLE = 2;
 /** 反趋势：挂单档位 = 原策略 1/2/3/5 倍止盈价，止损 = 10 倍止盈价；另展示 10R–100R 价格（无数量） */
@@ -1855,7 +1855,7 @@ const METHODOLOGY_SECTIONS = [
       '没有体系结论就不操作。没有明确信号时，不操作就是最好的操作。',
       '趋势明确就跟随，趋势模糊就放弃',
       '正确会赢，不准确会浮亏。追求正确不准确。',
-      '右侧交易的真谛，4h逆反之前趋势跟随，4h逆反之后放弃，寻找新的机会',
+      '右侧交易的真谛：日线方向不变就跟随（EMA21在MA25同侧、价格在日线EMA21顺势侧），日线逆反之后放弃，寻找新的机会。4h逆反只作参考',
       '认准趋势，看大做小，巧用回调。',
       '时间维度比空间维度更重要。',
       '增大收益，必然伴随着放大风险，反之亦然。',
@@ -1880,7 +1880,7 @@ const METHODOLOGY_SECTIONS = [
       '历史数据很有用，不要再删除了。',
       '机会范围已经很广了，再扩展只会适得其反。',
       '坦然允许3天没有机会，要有这样的心理准备',
-      '每天预计开单数量1-3单',
+      '每天最多2单，两单间隔≥12小时，平均约2天一单',
       '重要的是相信的力量',
       '连续2次失败考虑反思调整',
       '大趋势参考(4h/1d)，小趋势切入(15m)，三线统一齐飞就是机会',
@@ -1893,7 +1893,7 @@ const METHODOLOGY_SECTIONS = [
       '顺势多震荡，背离出单边（启动之前会酝酿洗盘）',
       '机会太多不是好事，证明找错了方法',
       '殊途同归，又拐回来了。15分钟和4h是同样的方法，不同的维度。',
-      '单纯迷恋15分钟短线是路线错误，没有4h的维度，15分钟短线无法持续盈利。',
+      '单纯迷恋15分钟短线是路线错误：没有日线方向的15分钟短线无法持续盈利（回测：不看日线亏损扩大3~4倍；再要求4h一致反而更差）。',
       '严进宽出，选择门槛严格一点。插针/陷阱/背离/通宵/挂不上都是很好的理由。太简单了反而不太正常。',
       '形态>时间>空间',
       '只有真的不在乎才能拿的住',
@@ -1981,9 +1981,9 @@ const METHODOLOGY_SECTIONS = [
       '最快：趋势中期。时间已完成空间未完成。==>15分钟短线预设，止损前高，止盈新10。', 
       '最险：趋势后期。时间空间皆完成，关键位置反弹 xxx',
       '趋势＋调整＋有效时间＝=> 生命周期理论三阶段因素', 
-      '判断：4h以上三线起飞。15m/1h调整布局。看大做小。时间空间结合。生命周期三阶段。',
+      '判断：日线定方向（4h仅作参考），15m三线齐飞入场。看大做小。时间空间结合。生命周期三阶段。',
       '操作：插针止损。止损前单位极限值。时间空间参考。追求正确不准确。多选择分仓3-5。',
-      '时间：8-24(最佳12-24)，好好休息不做过夜单。',
+      '时间：周六、周日不开（回测两年都亏）；工作日各时段没有稳定规律（20-24点略弱）。好好休息不做过夜单。',
     ],
   },
   {
@@ -2039,12 +2039,13 @@ const METHODOLOGY_SECTIONS = [
   {
     title: '3、选择标准',
     items: [
-      '4h与1d方向一致（不够稳定的时间限制在前10单位的4h，特别确定的可原方向扩展延伸）',
-      '刚反转的行情一般都不稳定，先看前10个单位的4h。后续待观测。',
+      '以1d方向为准（看EMA21与MA25交叉），不要求4h一致（全年回测：加4h一致收益反而更低）',
+      '开单限制（开单时自动评测写入备注，只提醒不拦截）：价格在日线EMA21顺势一侧（做多在上方，做空在下方）；周末不开；24h波动ATR≥0.25%；15m RSI未超买（做多<70）/未超卖（做空>30）',
+      '刚反转的行情一般都不稳定：价格回到日线EMA21逆侧就不开（回测：日线交叉后天数没有稳定规律，4h仅作参考）',
       '空间没溢出参考止盈',
       '做15分钟短线',
       '金九十银提前量（反）或三线齐飞起点（正）',
-      '理想情况：日线稳住5以上+4h同向且起点最好是前10单位',
+      '理想情况：日线稳住5以上且起点最好是前10单位（4h同向仅作参考）',
       '方法论不可能对全部行情适用，排除矛盾模糊时间段再进行操作(排除逆向前10，其他皆可)',
       '从龙头中择优，避免手续费磨损太多。（ETH是合约最好标的，研究透能解决全部问题）',
     ],
@@ -2106,10 +2107,9 @@ const METHODOLOGY_SECTIONS = [
     title: '10、回归基本功',
     items: [
       '趋势跟随是唯一答案，寻找第二形态是路线错误。',
-      '主4h副8h看1d',
+      '看1d定方向，15m找入场；4h/8h只作参考（回测：加4h一致收益更低，4h入场近四年打平）',
       '严守规则，不符合的找机会离场避险。',
       '已完成的不再关注，寻找新的机会',
-      '4h的直接上级是8h,而不是1d',
       '不完美才是完美，见好就收是大智慧。',
       '多赚钱的核心是：多挂单，多浪费。',
       '大力出奇迹，只有最好的仓位才能重仓赚钱。',
@@ -2152,8 +2152,8 @@ const METHODOLOGY_SECTIONS = [
   {
     title: '13、全自动操作的手动补充',
     items: [
-      '开单：最低档位可以市价成交保证成交率。',
-      '平单：时间完成空间未完成的情况，可以根据8小时维度延迟时间实现空间收益最大化。（结果二元论，舍弃中间稳定态）',
+      '开单：观测前2小时，一档都没成交就按20%档的数量市价进场，其余档位继续挂到12小时（回测有正贡献）。',
+      '平单：成交满12小时无论盈亏都平仓，不根据8小时维度延迟（回测：延长持有时间结果不稳定，16小时反而更差）。',
     ],
   },
   {
@@ -2163,9 +2163,101 @@ const METHODOLOGY_SECTIONS = [
       '时间完成+空间未完成 ==> 根据多维走势选择继续还是结束',
       '空间完成+时间未完成 ==> 观测选择新的支撑点',
       '时间空间都完成 ==> 做个反弹',
-      '4h/8h：趋势跟随',
+      '4h/8h：趋势参考，不作为开单条件',
       '15m/1h：事件预设+形态确认',
-      '1d：方向指导，一般不直接作为开单维度',
+      '1d：方向指导，是开单前提（EMA21与MA25方向一致、价格在EMA21顺势侧）',
+    ],
+  },
+];
+
+/** AI 分析：基于 OKX BTC-USDT 历史 K 线的回测结论，供后续分析参考 */
+const AI_ANALYSIS_SECTIONS = [
+  {
+    title: '1、数据与口径',
+    items: [
+      '数据：OKX BTC-USDT-SWAP 永续合约 15分钟K线（2024-11 ~ 2026-12）、4小时K线（2022-08 ~ 2026-12），本地目录 ~/ok-data，运行 update_klines.py --inst BTC-USDT-SWAP 增量更新；回测时设 OK_INST=btc-usdt-swap。现货数据结论基本一致。',
+      'R：单笔计划风险（三档全部成交后打到止损的亏损）。只成交部分档位时，实际风险小于 1R。',
+      '手续费按单边 0.04% 计；同一根K线同时碰到止盈和止损，按止损计（保守）。',
+      '回测是规则化的代理：12月实单中 27/32 单能对上信号，核心点位偏差中位数 0.06%。手动挑形态的实际效果通常更好，回测结果可视为下限。',
+    ],
+  },
+  {
+    title: '2、当前策略规则（回测依据）',
+    items: [
+      '入场周期：15分钟。日线定方向（EMA21 与 MA25 交叉），不管4小时方向。',
+      '开单限制（开单时自动读取 OKX BTC-USDT-SWAP 行情评测，写入备注，只提醒不拦截，行情获取失败照常开单）：日线 EMA21 与 MA25 方向一致；价格在日线 EMA21 顺势一侧（做多在上方，做空在下方）；周六、周日不开；24 小时 ATR 波动 ≥0.25%；15 分钟 RSI14 做多 <70、做空 >30。',
+      '信号：15分钟 MA7 / EMA21 / MA25 三线交叉同向，三组交叉的开始和结束相隔不超过 4 根15分钟K线。',
+      '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多）。',
+      '三档挂单：20% / -20% / -50%，本金 6:3:1，按风险计算数量。',
+      '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；其余档位继续挂到 12 小时。',
+      '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。不做反开。',
+      '一次性策略：止盈成功后，本单 12 小时有效期内不再开新单。',
+      '周期节点：单据有效期 12 小时（原 10 小时）。回测挂单有效期 10h→12h 几乎无差别（+34.2R → +33.7R）；但成交后提前到 10 小时平仓会降到 +30.8R，持有满 12 小时更好。',
+      '开单过滤：空间（核心到止损）≥0.7%，每天最多 2 单，两单间隔至少 12 小时。',
+    ],
+  },
+  {
+    title: '3、止盈大 vs 止盈小（2025 + 2026）',
+    items: [
+      '止盈大 2.5R：327 笔，胜率 51%，合计 +13.9R，最大回撤 -16.4R（2025 年 -4.3R，2026 年 +18.2R）。',
+      '止盈小 1.5R：327 笔，胜率 53%，合计 -8.5R，最大回撤 -30.5R（2025 年 -18.8R，2026 年 +10.4R）。',
+      '结论：止盈大更好。止盈小胜率只高 2%，但每次少赚 1R，总收益和回撤都更差。',
+      '空间 ≥1.1%：止盈大 135 笔 +7.1R，止盈小 +4.3R。单数少了一半以上，总收益反而更低；加上开单限制后门槛 0.7% 仍最好。',
+      '不加任何过滤：两年 830 笔 -128.0R。空间和频率过滤是盈利的前提。',
+      '三种止盈方案（加四项开单限制）：只用时间止盈 12h（不挂止盈价）172 笔 +47.8R，回撤 -7.6R（2025 年 +14.4R，2026 年 +33.4R）；只用空间止盈 2.5R（最长 7 天）146 笔 +32.0R，回撤 -10.0R，2025 年 -1.5R；结合方案（2.5R 或 12h，现用）173 笔 +33.7R，回撤 -7.9R。',
+      '时间止盈胜出的原因：结合方案到 2.5R 就平，截断了继续走的大单（平均盈利 +1.02R vs +1.25R）；只用空间止盈又拖太久，没到 2.5R 的单多数回落到止损。8h / 12h / 16h / 24h / 48h 各时长下，时间止盈都优于结合方案，两年分开看也成立；但具体时长的结果跳动大（12h、24h 高，16h、48h 低），不宜据此改时长。',
+      '暂不改止盈，先在实单中观察：记录每单 12 小时到点时的浮盈，与 2.5R 止盈的结果对照。',
+      '市价补单（前 2 小时未成交改市价）有正贡献：去掉后合计从 +13.9R 降到 +10.6R。',
+    ],
+  },
+  {
+    title: '4、关键规律',
+    items: [
+      '空间门槛是盈利关键：空间 <0.7% 的信号扣掉手续费没有优势，未过滤信号的空间中位数只有约 0.6%。',
+      '日线方向过滤非常重要：不看大方向时亏损扩大 3~4 倍。',
+      '价格在日线 EMA21 顺势一侧是必要条件：逆侧（如日线多头但价格已跌破 EMA21）的信号两年都亏；加上这条后合计从 +13.9R 提升到 +19.1R，回撤从 -16.4R 降到 -10.2R。',
+      '加 4 小时方向一致没有帮助：在日线之上再要求 4h 一致，收益反而更低，只作参考。',
+      '入场周期用 15 分钟优于 4 小时：4h 入场近四年基本打平（多数参数在 ±5R 内）。4h 适合看趋势，15m 找回踩入场。',
+      '经典 15 分钟策略（唐奇安突破、EMA 交叉、超级趋势、布林带、RSI 反转、开盘区间突破）全年全部亏损，主要被高频手续费吃掉；低频 + 大空间是本策略能赢的原因。',
+      '12 小时到点平仓是主要出场方式（约一半的单），12 小时内到达止盈大的约 1/4。',
+      '利润集中在趋势明确的月份（如 2025-11/12、2026-02/06/12），日线方向反复切换的月份接近打平或小亏，不必硬开。',
+    ],
+  },
+  {
+    title: '5、过滤维度研究（开单限制依据）',
+    items: [
+      '方法：在「空间 ≥0.7% + 每天 2 单 + 间隔 12 小时」基础上，按时段、星期、方向、日线强度、偏离日线 EMA21、波动、RSI、15m EMA200、排列翻转次数分组，只保留 2025 和 2026 两年都同向有效的条件。',
+      '周末不开：周六、周日信号两年都亏。单独加上合计 +13.9R → +28.4R。',
+      '24h ATR 波动 ≥0.25%：低波动时信号大量亏损（不加过滤时 ATR <0.25% 两年 -100R）。单独加上 → +21.8R。',
+      '价格在日线 EMA21 顺势侧：逆侧信号两年都亏。单独加上 → +19.1R，回撤 -16.4R → -10.2R。',
+      '15m RSI 顺向 <70：追在超买 / 超卖处胜率只有 32%。单独加上 → +20.4R。',
+      '四项合并：173 笔，胜率 56%，合计 +34.2R，最大回撤 -7.4R（2025 年 +7.0R，2026 年 +27.2R），两年都转正。',
+      '样本外检验（只用 2025 年挑组合，再看 2026 年）：2026 年不加过滤也有 +18.2R，所以「组合全部盈利」主要来自行情本身。更公平的对比是：2025 年排第 1 的组合在 2026 年同样 +18.2R，但单数从 165 降到 97，每笔平均从 +0.11R 升到 +0.19R，回撤从 -8.6R 降到 -6.2R。结论：过滤条件的可靠作用是减少低质量单、降低回撤，多赚多少需实单验证。',
+      '阈值敏感度：ATR 阈值 0.2~0.35%、RSI 阈值 65~75 结果都相近，不是靠单一参数凑出来的。',
+      '在四项限制下扫参数：止盈 3R（+41.3R）、3.5R（+40.9R）比 2.5R 更好，暂不改，后续再验证；空间门槛 0.7% 仍最合适（0.9% 以上单数太少）；频率限制几乎不再起作用。',
+      '无效或不稳定的维度：做多 / 做空、日线均线间距、日线交叉后天数、15m EMA200、具体时段（只有 20~24 点偏弱，不够稳定）。',
+    ],
+  },
+  {
+    title: '6、反开回测（暂不采用）',
+    items: [
+      '失败反开（止损价反向，止损=核心，止盈 9R）：全年 -12.9R，9R 几乎碰不到；止盈改为 1.5~2R 时转为小幅盈利。',
+      '止盈反开（止盈大处反向，止损外延 1R，止盈回到止盈小）：12月单边行情 15 次 +5R，全年加日线过滤后接近 0，暂无稳定优势。',
+      '不要在止盈小处反开：趋势多数仍在延续，回测全部亏损。',
+      '永续合约两年复测（结果按反开单自身风险计，1 = 反开单打满止损）：327 笔原单中 93 笔打止损、78 笔止盈、156 笔到时平仓。',
+      '止损反开｜符合开单限制的单：止盈 1R~9R 全部亏损（-17.6 ~ -24.2），胜率只有 26%~36%。好信号打到止损多是插针洗盘，之后趋势继续，反开单又被打回核心点位。',
+      '止损反开｜不符合开单限制的单：止盈 1R~3R 合计都在 0 附近；止盈 9R +6.6，但 2025 年 +10.4、2026 年 -3.8，靠少数大单，不稳定。按不符合原因拆分（周末 / 低波动 / EMA21 逆侧）也没有两年都为正的组。',
+      '止盈反开：所有分组都亏损（全部 -20.2，符合限制 -3.5，不符合 -16.7）；按波动、RSI、方向、空间拆分，没有一组两年都为正。',
+      '综合结论：两种反开都不建议操作。不符合限制的单，最优做法是不开（0R），改做止损反开也只是约 0R，还多付手续费、多占精力；止盈反开稳定亏损。计划委托里的反开价格只作参考。',
+    ],
+  },
+  {
+    title: '7、待验证与注意事项',
+    items: [
+      '不加开单限制时 2025 年小亏、2026 年盈利；加上四项限制后两年都盈利，但笔数少、优势仍偏薄，需要持续按月复盘，不宜加大仓位。',
+      '回测未模拟插针、滑点和手动挑形态，实盘建议小仓位验证，每月用「本月单据」统计对照。',
+      '回测脚本：~/ok-data/tiers.py（三档挂单）、filters.py / combo.py / robust.py（过滤维度）、mtf.py（多周期）、mtf4h.py（4h 入场）、classic.py（经典策略对比）。',
+      '开单限制只读取 BTC-USDT-SWAP 行情，开其他品种时自动校验结果不适用，需手动判断。',
     ],
   },
 ];
@@ -2192,7 +2284,7 @@ const THEORY_RESERVE_SECTIONS = [
       '趋势的反向不一定是反向的趋势，关键在于形态和支撑。',
       '纪律性第一，降低标准会放大风险。焦虑和冲动是最大的敌人。',
       '一次性策略，止盈提醒(市价0.01）。实现的后续不可预测。',
-      '止损固定，止盈两种情况，空间止盈2R/时间止盈12h。',
+      '止损固定，止盈两种情况，空间止盈2.5R（止盈大）/时间止盈12h。',
       '平常心，期待值不要太高。对自己宽容点，赢的执念是心魔。',
       '98%的等待时间和2%的有效决策，这是正确的节奏。',
       '交易要降低频率，减少观测。持仓不观测，观测会塌陷。',
@@ -2202,13 +2294,14 @@ const THEORY_RESERVE_SECTIONS = [
       '前因后果，主浪余波。',
       '资本的原始积累，后期会越来越容易。',
       '起点是三线齐飞形态，重点是止盈大。',
-      '碰到标准信号要梭哈，兼容所有情况(严格策略，失败反开）。',
+      '碰到标准信号按计划仓位执行，不加大仓位（回测优势偏薄）；失败反开回测亏损，暂不采用。',
       '奇思妙想不可靠，所有的非严格策略都是无用功。',
       '要有两天开一单的心理准备。',
       '酝酿久了，必出大行情。只做趋势大单，不做偷鸡小单。',
       '必出结果：止盈，止损，交叉。',
-      '严格模式＋止损反开，可以把综合胜率拉到90%以上。(高胜率低频率)',
-      '操作建议：把起点到止损 1.1%（约 500 点） 作为开单门槛，0.7%~1.0% 的信号尽量放弃。'
+      '严格模式＋止损反开：回测未验证（失败反开全年 -12.9R），暂不采用。严格模式加开单限制后胜率约56%，靠盈亏比盈利。',
+      '操作建议：以日线方向为准，不要求4h一致；起点到止损空间 ≥0.7%；价格在日线EMA21顺势侧；周末不开；24h波动ATR≥0.25%；15m RSI未超买超卖；每天≤2单、间隔≥12小时。（2025+2026永续合约回测：173笔，胜率56%，+34.2R，两年都盈利）',
+      '空间是盈利的关键：空间 <0.7% 的信号扣掉手续费没有优势，宁可不开。',
     ],
   },
 ];
@@ -2271,8 +2364,8 @@ const PLAYBOOK_SECTIONS = [
       '机会很多',
       '时间很快',
       '空间很小',
-      '胜率很高',
-      '第一时间、一次性策略、必然结果、胜率80%以上',
+      '胜率过半',
+      '第一时间、一次性策略、必然结果（回测胜率约56%，靠止盈大的盈亏比盈利）',
       '分析无用，本质上是高概率重复性操作。',
       '难度越大，后期盈利越大。难度越小，前期越要止盈',
     ],
@@ -2485,6 +2578,7 @@ function showLoginPage(message = '') {
   clearMethodologyPage();
   clearPlaybookPage();
   clearTheoryReservePage();
+  clearAiAnalysisPage();
   requestAnimationFrame(() => accountEl?.focus());
 }
 
@@ -2821,7 +2915,7 @@ function getTimeSlotsByMode(mode) {
   const currentSlot = floorDateToStep(now, stepMinutes);
   const lookbackMs = START_TIME_LOOKBACK_HOURS * 60 * 60 * 1000;
   const maxPastSteps = Math.max(0, Math.floor(lookbackMs / (stepMinutes * 60 * 1000)));
-  // 当前格往前 10 小时内的历史格；未来时间段不进入选项
+  // 当前格往前 12 小时内的历史格；未来时间段不进入选项
   for (let i = maxPastSteps; i >= 0; i -= 1) {
     const at = new Date(currentSlot.getTime() - i * stepMinutes * 60 * 1000);
     if (at.getTime() > now.getTime()) continue;
@@ -3182,6 +3276,18 @@ function renderPlaybookPage() {
   container.innerHTML = renderMethodologySectionsHtml(PLAYBOOK_SECTIONS);
 }
 
+function clearAiAnalysisPage() {
+  const container = document.querySelector('#ai-analysis-page .ai-analysis-content');
+  if (container) container.innerHTML = '';
+}
+
+function renderAiAnalysisPage() {
+  if (!isAuthReady) return;
+  const container = document.querySelector('#ai-analysis-page .ai-analysis-content');
+  if (!container) return;
+  container.innerHTML = renderMethodologySectionsHtml(AI_ANALYSIS_SECTIONS);
+}
+
 function renderTheoryReservePage() {
   if (!isAuthReady) return;
   const container = document.querySelector('#theory-reserve-page .theory-reserve-content');
@@ -3247,18 +3353,21 @@ function getStartSlotValueFromRow(row) {
   return formatStartSlotValue(floorDateToStep(startAt, stepMinutes));
 }
 
-/** 开单建议：来自历史单据统计（空间 ≥1.1% 胜率约 90%，0.7%~1.0% 约 29%；日开单 >2 或间隔过短胜率明显下降） */
+/**
+ * 开单建议：来自 2025+2026 BTC-USDT 15m 三档挂单回测（日线方向 + 15m 三线交叉顺势，持有 ≤12h）。
+ * 空间 ≥0.7% + 频率限制 + 开单限制（周末 / ATR / 日线 EMA21 / RSI）：永续合约 173 笔，胜率 56%，+34.2R，两年都盈利；
+ * 空间 <0.7% 的信号无优势，门槛再提高单数太少；要求 4h 同向反而收益更低。
+ */
 const ORDER_ADVICE_RULES = {
-  minSpacePct: 1.1,
-  lowWinSpaceMin: 0.7,
-  lowWinSpaceMax: 1.0,
+  minSpacePct: 0.7,
   maxDailyOrders: 2,
   minGapHours: 12,
   lossStreakPause: 2,
   lossPauseHours: 24,
+  maxHoldHours: 12,
 };
 const ORDER_ADVICE_HISTORY_TTL_MS = 60 * 1000;
-const ORDER_ADVICE_TAG_RE = /^【(合格|注意|不合格)】/;
+const ORDER_ADVICE_TAG_RE = /^【(合格|注意|不合格|确认|必须)】/;
 let orderAdviceHistory = { rows: [], fetchedAt: 0 };
 let orderAdviceRequestId = 0;
 
@@ -3295,22 +3404,153 @@ function formatAdviceHours(hours) {
 }
 
 /**
+ * 开单限制：2025+2026 BTC 15m 回测中两年都稳定有效的过滤条件。
+ * 只写入评测提醒，不拦截保存（便于后续用实单数据对照回测）；行情取自 OKX 公开接口，获取失败照常开单。
+ */
+const ORDER_GATE_INST = 'BTC-USDT-SWAP';
+const ORDER_GATE_RULES = { minAtrPct: 0.25, atrBars: 96, maxTrendRsi: 70, rsiBars: 14 };
+const OKX_HISTORY_CANDLES_URL = 'https://www.okx.com/api/v5/market/history-candles';
+const BEIJING_OFFSET_MS = 8 * 3600000;
+const BAR_15M_MS = 15 * 60000;
+const ORDER_GATE_TTL_MS = 60 * 1000;
+const ORDER_GATE_TIMEOUT_MS = 8000;
+let orderGateCache = { key: '', fetchedAt: 0, promise: null };
+
+/** 返回早于 beforeMs 的已收盘 K 线，按时间升序：[ts, open, high, low, close] */
+async function fetchOkxClosedCandles(bar, beforeMs, count) {
+  const rows = [];
+  let after = beforeMs;
+  while (rows.length < count) {
+    const url = `${OKX_HISTORY_CANDLES_URL}?instId=${ORDER_GATE_INST}&bar=${bar}&limit=100&after=${after}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout?.(ORDER_GATE_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`OKX ${res.status}`);
+    const json = await res.json();
+    const data = Array.isArray(json?.data) ? json.data : [];
+    if (json?.code !== '0' || !data.length) break;
+    data.forEach((c) => {
+      if (c[8] === '1') rows.push([Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3]), Number(c[4])]);
+    });
+    after = data[data.length - 1][0];
+  }
+  return rows.sort((a, b) => a[0] - b[0]);
+}
+
+function calcEmaLast(values, n) {
+  const k = 2 / (n + 1);
+  return values.reduce((e, v, i) => (i === 0 ? v : v * k + e * (1 - k)), 0);
+}
+
+function calcRsiLast(closes, n) {
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i < closes.length; i += 1) {
+    const ch = closes[i] - closes[i - 1];
+    const up = Math.max(ch, 0);
+    const down = Math.max(-ch, 0);
+    if (i <= n) {
+      gain += up / n;
+      loss += down / n;
+    } else {
+      gain = (gain * (n - 1) + up) / n;
+      loss = (loss * (n - 1) + down) / n;
+    }
+  }
+  return loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+}
+
+/** 信号K线 = 开始时间所在的 15m K 线（未收盘则取上一根）；日线取开始日（北京时间）之前已收盘的 */
+async function loadOrderGateMarket(startAt) {
+  const R = ORDER_GATE_RULES;
+  const barEnd = Math.min(Math.floor(startAt.getTime() / BAR_15M_MS) * BAR_15M_MS + BAR_15M_MS, Date.now());
+  const dayStart = Math.floor((startAt.getTime() + BEIJING_OFFSET_MS) / 86400000) * 86400000 - BEIJING_OFFSET_MS;
+  const [bars, days] = await Promise.all([
+    fetchOkxClosedCandles('15m', barEnd, 300),
+    fetchOkxClosedCandles('1D', dayStart, 100),
+  ]);
+  if (bars.length <= R.atrBars || days.length < 25) throw new Error('OKX K 线数量不足');
+  const closes = bars.map((c) => c[4]);
+  const recent = bars.slice(-R.atrBars - 1);
+  let trSum = 0;
+  for (let i = 1; i < recent.length; i += 1) {
+    const [, , high, low] = recent[i];
+    const prevClose = recent[i - 1][4];
+    trSum += Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
+  }
+  const price = closes[closes.length - 1];
+  const dayCloses = days.map((c) => c[4]);
+  return {
+    barTs: bars[bars.length - 1][0],
+    price,
+    atrPct: (trSum / R.atrBars / price) * 100,
+    rsi: calcRsiLast(closes, R.rsiBars),
+    ema21: calcEmaLast(dayCloses, 21),
+    ma25: dayCloses.slice(-25).reduce((s, v) => s + v, 0) / 25,
+  };
+}
+
+function getOrderGateMarket(startAt, { force = false } = {}) {
+  const key = String(Math.floor(startAt.getTime() / BAR_15M_MS));
+  const fresh = Date.now() - orderGateCache.fetchedAt < ORDER_GATE_TTL_MS;
+  if (!force && fresh && orderGateCache.key === key && orderGateCache.promise) return orderGateCache.promise;
+  const promise = loadOrderGateMarket(startAt);
+  orderGateCache = { key, fetchedAt: Date.now(), promise };
+  promise.catch(() => {
+    if (orderGateCache.promise === promise) orderGateCache = { key: '', fetchedAt: 0, promise: null };
+  });
+  return promise;
+}
+
+function isBeijingWeekend(at) {
+  const day = new Date(at.getTime() + BEIJING_OFFSET_MS).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+/** market 为 null 表示行情获取失败；limit 项为开单限制，只提醒不拦截 */
+function buildOrderGateItems({ open, stop, startAt, market }) {
+  const R = ORDER_GATE_RULES;
+  const side = open > stop ? 1 : -1;
+  const sideLabel = side > 0 ? '做多' : '做空';
+  const fmt = (v) => Number(v.toFixed(2));
+  const items = [];
+  items.push(isBeijingWeekend(startAt)
+    ? { level: 2, limit: true, text: '周末（周六、周日）：不建议开单，回测周末信号两年都亏' }
+    : { level: 0, text: '工作日：满足' });
+  if (!market) {
+    items.push({ level: 1, text: `行情：OKX ${ORDER_GATE_INST} 数据获取失败，日线方向 / EMA21 / 波动 / RSI 未自动评测` });
+    return items;
+  }
+  const trendOk = side * (market.ema21 - market.ma25) > 0;
+  items.push(trendOk
+    ? { level: 0, text: `日线方向：EMA21 ${fmt(market.ema21)} 在 MA25 ${fmt(market.ma25)} ${side > 0 ? '上方' : '下方'}，与${sideLabel}一致` }
+    : { level: 2, limit: true, text: `日线方向：EMA21 ${fmt(market.ema21)} 在 MA25 ${fmt(market.ma25)} ${side > 0 ? '下方' : '上方'}，与${sideLabel}相反` });
+  const sideOk = side * (market.price - market.ema21) > 0;
+  const sideWord = side > 0 ? '上方' : '下方';
+  items.push(sideOk
+    ? { level: 0, text: `价格 ${fmt(market.price)} 在日线 EMA21 ${fmt(market.ema21)} ${sideWord}：满足` }
+    : { level: 2, limit: true, text: `价格 ${fmt(market.price)} 不在日线 EMA21 ${fmt(market.ema21)} ${sideWord}：${sideLabel}应在${sideWord}，逆侧信号两年都亏` });
+  items.push(market.atrPct >= R.minAtrPct
+    ? { level: 0, text: `24h 波动 ATR ${fmt(market.atrPct)}%：达到 ≥${R.minAtrPct}%` }
+    : { level: 2, limit: true, text: `24h 波动 ATR ${fmt(market.atrPct)}%：低于 ${R.minAtrPct}%，行情太弱` });
+  const trendRsi = side > 0 ? market.rsi : 100 - market.rsi;
+  items.push(trendRsi < R.maxTrendRsi
+    ? { level: 0, text: `15m RSI ${fmt(market.rsi)}：未${side > 0 ? '超买' : '超卖'}（${side > 0 ? '<' : '>'}${side > 0 ? R.maxTrendRsi : 100 - R.maxTrendRsi}）` }
+    : { level: 2, limit: true, text: `15m RSI ${fmt(market.rsi)}：已${side > 0 ? '超买（≥' + R.maxTrendRsi : '超卖（≤' + (100 - R.maxTrendRsi)}），追${side > 0 ? '多' : '空'}胜率只有约 32%` });
+  return items;
+}
+
+/**
  * startAt：本单开始时间；history 为 null 表示历史获取失败，只评估空间。
  * 只与开始时间早于本单的单据比较，修改时排除自身。
  */
-function buildOrderAdviceText({ open, stop, history, startAt = new Date(), excludeId = '' }) {
+function buildOrderAdviceText({ open, stop, history, startAt = new Date(), excludeId = '', gateItems = [] }) {
   const R = ORDER_ADVICE_RULES;
-  const items = [];
+  const items = [...gateItems];
   const spacePct = (Math.abs(open - stop) / open) * 100;
   const spaceLabel = `${Number(spacePct.toFixed(2))}%`;
   if (spacePct >= R.minSpacePct) {
-    items.push({ level: 0, text: `空间 ${spaceLabel}：达到 ≥${R.minSpacePct}% 门槛，历史胜率约 90%` });
-  } else if (spacePct >= R.lowWinSpaceMin && spacePct <= R.lowWinSpaceMax) {
-    items.push({ level: 2, text: `空间 ${spaceLabel}：处于 ${R.lowWinSpaceMin}%~${R.lowWinSpaceMax}% 低胜率区，历史胜率约 29%` });
-  } else if (spacePct > R.lowWinSpaceMax) {
-    items.push({ level: 1, text: `空间 ${spaceLabel}：接近 ${R.minSpacePct}% 门槛，偏临界` });
+    items.push({ level: 0, text: `空间 ${spaceLabel}：达到 ≥${R.minSpacePct}% 门槛` });
   } else {
-    items.push({ level: 1, text: `空间 ${spaceLabel}：低于 ${R.lowWinSpaceMin}%，空间偏小且样本少` });
+    items.push({ level: 2, text: `空间 ${spaceLabel}：低于 ${R.minSpacePct}% 门槛，回测无优势（手续费与噪音占比过高）` });
   }
 
   if (history) {
@@ -3347,9 +3587,14 @@ function buildOrderAdviceText({ open, stop, history, startAt = new Date(), exclu
   }
 
   const worst = Math.max(...items.map((item) => item.level));
-  const conclusion = ['建议开单', '谨慎开单', '不建议开单'][worst];
+  const limited = items.some((item) => item.limit);
+  const conclusion = limited ? '不建议开单（不满足开单限制）' : ['建议开单', '谨慎开单', '不建议开单'][worst];
   const tags = ['【合格】', '【注意】', '【不合格】'];
-  return [`开单评测：${conclusion}`, ...items.map((item) => `${tags[item.level]}${item.text}`)].join('\n');
+  return [
+    `开单评测：${conclusion}`,
+    ...items.map((item) => `${tags[item.level]}${item.text}`),
+    `【确认】成交后最长持有 ${R.maxHoldHours} 小时，到点无论盈亏都平仓`,
+  ].join('\n');
 }
 
 /** 去掉备注里已有的评测块，保留其余手写内容 */
@@ -3388,23 +3633,33 @@ function getTrendStartAtForAdvice() {
   return (value && getStartDateTime(value)) || new Date();
 }
 
+/** 返回 { limits: 不满足的开单限制文案[] }；被更新的请求覆盖时返回 null */
 async function refreshOrderAdvice(open, stop, { force = false } = {}) {
   const requestId = ++orderAdviceRequestId;
   const excludeId = String(editingStrategyId ?? '');
-  let history = null;
-  try {
-    history = await fetchOrderAdviceHistory({ force });
-  } catch (err) {
-    logSave('warn', '开单评测：历史单据获取失败', { message: err?.message || String(err) });
+  const startAt = getTrendStartAtForAdvice();
+  const [historyResult, marketResult] = await Promise.allSettled([
+    fetchOrderAdviceHistory({ force }),
+    getOrderGateMarket(startAt, { force }),
+  ]);
+  if (historyResult.status === 'rejected') {
+    logSave('warn', '开单评测：历史单据获取失败', { message: historyResult.reason?.message || String(historyResult.reason) });
   }
-  if (requestId !== orderAdviceRequestId) return;
+  if (marketResult.status === 'rejected') {
+    logSave('warn', '开单评测：OKX 行情获取失败', { message: marketResult.reason?.message || String(marketResult.reason) });
+  }
+  if (requestId !== orderAdviceRequestId) return null;
+  const market = marketResult.status === 'fulfilled' ? marketResult.value : null;
+  const gateItems = buildOrderGateItems({ open, stop, startAt, market });
   setRemarkAdviceText(buildOrderAdviceText({
     open,
     stop,
-    history,
-    startAt: getTrendStartAtForAdvice(),
+    history: historyResult.status === 'fulfilled' ? historyResult.value : null,
+    startAt,
     excludeId,
+    gateItems,
   }));
+  return { limits: gateItems.filter((item) => item.limit).map((item) => item.text) };
 }
 
 function getStrategyDescription(scope = getFrontFormScope()) {
@@ -4829,7 +5084,11 @@ function generate() {
   }
   const strategy = buildStrategy(open, stop, startTime, startTimeLabel, openCost, priceDecimals, tradeMode);
   setStrategyState(strategy);
-  refreshOrderAdvice(open, stop);
+  refreshOrderAdvice(open, stop).then((advice) => {
+    if (errEl && advice?.limits.length) {
+      errEl.textContent = `提醒：不满足开单限制（仍可保存）——${advice.limits.join('；')}`;
+    }
+  });
   logSave('info', '策略已生成，可保存', {
     strategyName: strategy.record?.strategyName,
     hasCopyText: Boolean(strategy.copyText),
@@ -5368,7 +5627,7 @@ function getOutcomeStatusInfo(outcomeStatus) {
 function getStrategyEndAt(row) {
   const startAt = getStrategyStartAt(row);
   const unitMin = Number(row?.timeframeMinutes) || getTimeframeMinutes(row?.timeframe);
-  // 追模式（15m）：展示/筛选统一按开始 + 40 个时间维度周期（10 小时；兼容旧单 expires_at）
+  // 追模式（15m）：展示/筛选统一按开始 + 48 个时间维度周期（12 小时；兼容旧单 expires_at）
   if (isChaseStrategyRow(row) && startAt && Number.isFinite(unitMin) && unitMin > 0) {
     return new Date(startAt.getTime() + unitMin * STRATEGY_DURATION_PERIODS_15M * 60 * 1000);
   }
@@ -5387,8 +5646,8 @@ function formatCompactDateTimeLabel(d, base = new Date()) {
   return `${date} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** 复制闹钟 /「即将结束」提醒：开始时间 + 10 小时（与挂单总时长无关） */
-const ALARM_COPY_OFFSET_HOURS = 10;
+/** 复制闹钟 /「即将结束」提醒：开始时间 + 12 小时（与挂单总时长无关） */
+const ALARM_COPY_OFFSET_HOURS = 12;
 /** 「即将结束」提醒提前 3 分钟触发，方便提前操作 */
 const ALERT_LEAD_MINUTES = 3;
 const ALERT_LEAD_MS = ALERT_LEAD_MINUTES * 60 * 1000;
@@ -5408,7 +5667,7 @@ function resolveAlarmDateTime(at) {
 }
 
 function resolveAlarmCopyDateTime(startAt) {
-  // 闹钟时间与「即将结束」提醒一致：开始 + 10 小时再提前 3 分钟
+  // 闹钟时间与「即将结束」提醒一致：开始 + 12 小时再提前 3 分钟
   return resolveAlarmDateTime(getAlmostEndAlertAt(startAt));
 }
 
@@ -5416,6 +5675,71 @@ function buildAlarmCopyText(_name, startAt) {
   const time = formatCompactDateTimeLabel(resolveAlarmCopyDateTime(startAt));
   if (!time) return '';
   return `请加一个${time}点的闹钟，周期即将结束。`;
+}
+
+function formatIcsUtc(date) {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function escapeIcsText(text) {
+  return String(text ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+/** 生成到点提醒的日历文件：开始后 12 小时、提前 3 分钟，与复制闹钟同一时刻 */
+function buildAlarmCalendarIcs(id, startAt) {
+  const at = resolveAlarmCopyDateTime(startAt);
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return '';
+  const end = new Date(at.getTime() + 15 * 60 * 1000);
+  const stamp = formatIcsUtc(new Date());
+  const uid = `ok-${String(id || 'order').replace(/[^\w-]/g, '')}-${at.getTime()}@hanoubaba.github.io`;
+  const title = '周期即将结束';
+  const detail = buildAlarmCopyText('', startAt) || title;
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//ok//alarm//CN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${formatIcsUtc(at)}`,
+    `DTEND:${formatIcsUtc(end)}`,
+    `SUMMARY:${escapeIcsText(title)}`,
+    `DESCRIPTION:${escapeIcsText(detail)}`,
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcsText(title)}`,
+    'TRIGGER:PT0S',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n');
+}
+
+function openAlarmCalendar(id, startAt) {
+  const ics = buildAlarmCalendarIcs(id, startAt);
+  if (!ics) {
+    showToast('无法生成日历');
+    return;
+  }
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!ios) link.download = 'ok-remind.ics';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  showToast(ios ? '请在日历中确认添加' : '已下载日历文件');
 }
 
 function formatAdminTimeRange(startAt, endAt) {
@@ -6314,6 +6638,16 @@ function buildAdminListItemHtml(row) {
       '</div>',
     ].join('')
     : '';
+  const calendarBtnHtml = alarmText && baseStartAt && !isAdminSelectionMode
+    ? [
+      '<button type="button" class="admin-calendar-btn"',
+      ` data-calendar-id="${id}"`,
+      startAtAttr,
+      ' title="加入日历"',
+      ' aria-label="加入日历"',
+      '>加入日历</button>',
+    ].join('')
+    : '';
   const currentModeTagHtml = getAdminCurrentModeTagHtml(row);
   const timeframeTagHtml = strategyType.type === 'trend'
     ? getTimeframeTagHtml(row?.timeframe)
@@ -6325,7 +6659,7 @@ function buildAdminListItemHtml(row) {
     currentModeTagHtml,
     '</div>',
   ].join('');
-  const headRightInner = timeBadgeHtml;
+  const headRightInner = `${timeBadgeHtml}${calendarBtnHtml}`;
   const headRightHtml = headRightInner
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
@@ -6531,7 +6865,7 @@ function openExpireAlert({ name, phrase, desc } = {}) {
   const descEl = document.getElementById('expire-alert-desc');
   if (!alertEl || !titleEl || !descEl) return;
   titleEl.textContent = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase();
-  descEl.textContent = String(desc ?? '').trim() || '距 10 小时节点还有约 3 分钟，请提前处理。';
+  descEl.textContent = String(desc ?? '').trim() || '距 12 小时节点还有约 3 分钟，请提前处理。';
   expireAlertOpen = true;
   alertEl.hidden = false;
 }
@@ -6549,7 +6883,7 @@ function enqueueExpireAlert({ key, name, phrase, desc } = {}) {
   expireAlertShownKeys.add(alertKey);
   const label = String(name ?? '').trim() || '有单据';
   const nextPhrase = String(phrase ?? '').trim() || buildAlmostEndAlertPhrase();
-  const nextDesc = String(desc ?? '').trim() || '距 10 小时节点还有约 3 分钟，请提前处理。';
+  const nextDesc = String(desc ?? '').trim() || '距 12 小时节点还有约 3 分钟，请提前处理。';
   // 多个同时提醒：只保留最后一个弹框
   expireAlertQueue.length = 0;
   expireAlertQueue.push({ name: label, phrase: nextPhrase, desc: nextDesc });
@@ -6565,7 +6899,7 @@ function enqueueAlmostEndAlert(el, endAt) {
   const almostAt = getAlmostEndAlertAt(startAt);
   if (!almostAt || !(endAt instanceof Date) || Number.isNaN(endAt.getTime())) return;
   const nowMs = Date.now();
-  // 开始 + 10 小时再提前 3 分钟；真正到期前可触发
+  // 开始 + 12 小时再提前 3 分钟；真正到期前可触发
   if (nowMs < almostAt.getTime() || nowMs >= endAt.getTime()) return;
   const id = resolveExpireAlertKey(el, endAt);
   const label = resolveExpireAlertLabel(el);
@@ -6573,7 +6907,7 @@ function enqueueAlmostEndAlert(el, endAt) {
     key: `almost:${id}`,
     name: label,
     phrase: buildAlmostEndAlertPhrase(),
-    desc: '距 10 小时节点还有约 3 分钟，请提前处理。',
+    desc: '距 12 小时节点还有约 3 分钟，请提前处理。',
   });
 }
 
@@ -7677,6 +8011,7 @@ function setPage(mode, options = {}) {
   const winrate = document.getElementById('winrate-page');
   const methodology = document.getElementById('methodology-page');
   const theoryReserve = document.getElementById('theory-reserve-page');
+  const aiAnalysis = document.getElementById('ai-analysis-page');
   const playbook = document.getElementById('playbook-page');
   const cases = document.getElementById('cases-page');
   const observations = document.getElementById('observations-page');
@@ -7686,10 +8021,11 @@ function setPage(mode, options = {}) {
   const btnWinrate = document.getElementById('btn-tab-winrate');
   const btnMethodology = document.getElementById('btn-tab-methodology');
   const btnTheoryReserve = document.getElementById('btn-tab-theory-reserve');
+  const btnAiAnalysis = document.getElementById('btn-tab-ai-analysis');
   const btnPlaybook = document.getElementById('btn-tab-playbook');
   const btnCases = document.getElementById('btn-tab-cases');
   const btnObservations = document.getElementById('btn-tab-observations');
-  if (!front || !admin || !stats || !winrate || !methodology || !theoryReserve || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnPlaybook || !btnCases || !btnObservations) return;
+  if (!front || !admin || !stats || !winrate || !methodology || !theoryReserve || !aiAnalysis || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnAiAnalysis || !btnPlaybook || !btnCases || !btnObservations) return;
 
   // 兼容旧入口：trend / assist 都归入前台
   let requestedMode = mode;
@@ -7706,7 +8042,7 @@ function setPage(mode, options = {}) {
     requestedFrontMode = null;
   }
 
-  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'playbook', 'cases', 'observations', 'front'];
+  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'ai-analysis', 'playbook', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
   const wasEditing = Boolean(editingStrategyId);
@@ -7715,6 +8051,7 @@ function setPage(mode, options = {}) {
   const toWinrate = normalizedMode === 'winrate';
   const toMethodology = normalizedMode === 'methodology';
   const toTheoryReserve = normalizedMode === 'theory-reserve';
+  const toAiAnalysis = normalizedMode === 'ai-analysis';
   const toPlaybook = normalizedMode === 'playbook';
   const toCases = normalizedMode === 'cases';
   const toObservations = normalizedMode === 'observations';
@@ -7729,6 +8066,7 @@ function setPage(mode, options = {}) {
   winrate.hidden = !toWinrate;
   methodology.hidden = !toMethodology;
   theoryReserve.hidden = !toTheoryReserve;
+  aiAnalysis.hidden = !toAiAnalysis;
   playbook.hidden = !toPlaybook;
   cases.hidden = !toCases;
   observations.hidden = !toObservations;
@@ -7744,12 +8082,13 @@ function setPage(mode, options = {}) {
   btnPlaybook.setAttribute('aria-selected', toPlaybook ? 'true' : 'false');
   btnMethodology.classList.toggle('is-active', toMethodology);
   btnTheoryReserve.classList.toggle('is-active', toTheoryReserve);
+  btnAiAnalysis.classList.toggle('is-active', toAiAnalysis);
   btnCases.classList.toggle('is-active', toCases);
   btnObservations.classList.toggle('is-active', toObservations);
 
   const moreToggle = document.getElementById('admin-more-toggle');
   if (moreToggle) {
-    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toTheoryReserve || toPlaybook || toCases);
+    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toTheoryReserve || toAiAnalysis || toPlaybook || toCases);
   }
   closeAdminMoreMenu();
 
@@ -7795,6 +8134,12 @@ function setPage(mode, options = {}) {
     resetAssistPage();
     resetAdminPageState();
     renderTheoryReservePage();
+  } else if (toAiAnalysis) {
+    pendingAdminFocusId = '';
+    resetFrontPage();
+    resetAssistPage();
+    resetAdminPageState();
+    renderAiAnalysisPage();
   } else if (toPlaybook) {
     pendingAdminFocusId = '';
     resetFrontPage();
@@ -7907,13 +8252,16 @@ async function copyStrategyOutput() {
     }
     const adviceOpen = Number(currentStrategyRecord.inputPrice);
     const adviceStop = Number(currentStrategyRecord.inputStopLoss);
-    if (adviceOpen > 0 && adviceStop > 0) await refreshOrderAdvice(adviceOpen, adviceStop, { force: true });
+    const isEditing = Boolean(editingStrategyId);
+    if (adviceOpen > 0 && adviceStop > 0) {
+      const advice = await refreshOrderAdvice(adviceOpen, adviceStop, { force: true });
+      if (advice?.limits.length) logSave('info', '不满足开单限制（仅提醒）', advice.limits);
+    }
     const record = enrichStrategyRecordForSubmit({
       ...currentStrategyRecord,
       strategyName: name,
     });
     logSave('info', 'record 已就绪', record);
-    const isEditing = Boolean(editingStrategyId);
     try {
       if (isEditing) {
         await updateStrategy(editingStrategyId, record);
@@ -8111,6 +8459,8 @@ const btnTabMethodology = document.getElementById('btn-tab-methodology');
 if (btnTabMethodology) btnTabMethodology.addEventListener('click', () => setPage('methodology'));
 const btnTabTheoryReserve = document.getElementById('btn-tab-theory-reserve');
 if (btnTabTheoryReserve) btnTabTheoryReserve.addEventListener('click', () => setPage('theory-reserve'));
+const btnTabAiAnalysis = document.getElementById('btn-tab-ai-analysis');
+if (btnTabAiAnalysis) btnTabAiAnalysis.addEventListener('click', () => setPage('ai-analysis'));
 const btnTabPlaybook = document.getElementById('btn-tab-playbook');
 if (btnTabPlaybook) btnTabPlaybook.addEventListener('click', () => setPage('playbook'));
 const btnTabCases = document.getElementById('btn-tab-cases');
@@ -8304,6 +8654,15 @@ if (adminListEl) {
   adminListEl.addEventListener('click', async (e) => {
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (!target) return;
+
+    const calendarBtn = target.closest('.admin-calendar-btn');
+    if (calendarBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const startAt = parseDateValue(calendarBtn.getAttribute('data-start-at'));
+      openAlarmCalendar(calendarBtn.getAttribute('data-calendar-id'), startAt);
+      return;
+    }
 
     const copyBtn = target.closest('.admin-copy-value, .admin-time-status__value[data-copy-text]');
     if (copyBtn) {
