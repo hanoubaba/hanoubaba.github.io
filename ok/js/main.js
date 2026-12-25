@@ -3571,7 +3571,6 @@ function renderAdminDescriptionHtml(description) {
   if (!text) return '';
   return [
     `<div class="admin-item__desc" aria-label="备注：${escapeHtml(text)}">`,
-    '<span class="admin-item__desc-label">备注：</span>',
     `<p class="admin-item__desc-text">${escapeHtml(text)}</p>`,
     '</div>',
   ].join('');
@@ -3792,17 +3791,52 @@ function buildAdminPlanOrderDisplay(row) {
     quantity: formatQuantity(qtyRaw),
     takeProfit: formatAdminPriceFromValue(tp, decimalPlaces) || formatTrimmedFixedDecimals(tp, decimalPlaces),
     stopLoss: formatAdminPriceFromValue(planStop, decimalPlaces) || formatTrimmedFixedDecimals(planStop, decimalPlaces),
+    success: buildAdminSuccessPlanOrderDisplay(row, side, capital, decimalPlaces),
   };
+}
+
+/** 止盈反开：止盈大处反向开单，止损再往外 1R，止盈回到止盈小；R = |开仓价 - 止损价| */
+function buildAdminSuccessPlanOrderDisplay(row, side, capital, decimalPlaces) {
+  const entry = toNumber(row?.entryPrice);
+  const stop = toNumber(row?.stopLossPrice);
+  if (entry == null || stop == null || entry === stop) return null;
+  const chase = isChaseStrategyRow(row);
+  const smallR = chase ? getChaseTakeProfitSmallR(row) : REF_TAKE_PROFIT_R;
+  const largeR = chase ? getChaseTakeProfitLargeR(row) : BEST_TAKE_PROFIT_R;
+  const price = normalizeReferenceTakeProfitPrice(calcTakeProfit(entry, stop, largeR));
+  const planStop = normalizeReferenceTakeProfitPrice(calcTakeProfit(entry, stop, largeR + 1));
+  const tp = normalizeReferenceTakeProfitPrice(calcTakeProfit(entry, stop, smallR));
+  if (price == null || planStop == null || tp == null || price === planStop) return null;
+  const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
+  if (qtyRaw == null || !(qtyRaw > 0)) return null;
+  const fmt = (value) => formatAdminPriceFromValue(value, decimalPlaces) || formatTrimmedFixedDecimals(value, decimalPlaces);
+  return {
+    side,
+    price: fmt(price),
+    quantity: formatQuantity(qtyRaw),
+    takeProfit: fmt(tp),
+    stopLoss: fmt(planStop),
+  };
+}
+
+function renderAdminPlanOrderGridHtml(plan, title) {
+  return [
+    `<p class="admin-item__plan-title">${escapeHtml(title)}</p>`,
+    `<div class="admin-item__plan-order" aria-label="${escapeHtml(title)}">`,
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '价格', plan.price, `${title}价格`),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantity, `${title}数量`),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfit, `${title}止盈`),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLoss, `${title}止损`),
+    '</div>',
+  ].join('');
 }
 
 function renderAdminPlanOrderHtml(plan) {
   if (!plan) return '';
   return [
-    '<div class="admin-item__plan-order" aria-label="计划委托">',
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '价格', plan.price, '计划委托价格'),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantity, '计划委托数量'),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfit, '计划委托止盈'),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLoss, '计划委托止损'),
+    '<div class="admin-item__plan-group" aria-label="计划委托">',
+    renderAdminPlanOrderGridHtml(plan, '止损反开'),
+    plan.success ? renderAdminPlanOrderGridHtml(plan.success, '止盈反开') : '',
     '</div>',
   ].join('');
 }
@@ -6306,6 +6340,11 @@ function buildAdminListItemHtml(row) {
     '</header>',
     '<div class="admin-item__table">',
     tableBodyHtml,
+    renderAdminDescriptionHtml(
+      isTierAssistStrategy
+        ? stripTierAssistMetaDescription(row?.description)
+        : row?.description,
+    ),
     isTierAssistStrategy
       ? ''
       : [
@@ -6342,11 +6381,6 @@ function buildAdminListItemHtml(row) {
         '</div>',
         '</div>',
       ].join(''),
-    renderAdminDescriptionHtml(
-      isTierAssistStrategy
-        ? stripTierAssistMetaDescription(row?.description)
-        : row?.description,
-    ),
     '</div>',
     '</article>',
   ].join('');
