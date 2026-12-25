@@ -2251,7 +2251,7 @@ const THEORY_RESERVE_SECTIONS = [
       '放弃是一种艺术，妥协是弱者思维。',
       '严格模式：标准信号，一次性策略，不反向开单，止盈结束，过程不操作，不赚零花钱。',
       '失败就减仓重来。',
-      '防御性做单，余力空闲是好事。',
+      '防御性做单：一次性策略、开单带止盈、不反向开单、时间限制、已结束加拐点保守离场',
       '孤独是最大的心病。',
       '机会九成出现在非正常时间。',
       '分析因素：形态，时间，空间，止盈(阻力位/支撑位），止损。',
@@ -5524,7 +5524,7 @@ function formatCompactDateTimeLabel(d, base = new Date()) {
   return `${date} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** 复制闹钟和加入日历指令 /「即将结束」提醒：开始时间 + 12 小时（与挂单总时长无关） */
+/** 复制倒计时指令 /「即将结束」提醒：开始时间 + 12 小时（与挂单总时长无关） */
 const ALARM_COPY_OFFSET_HOURS = 12;
 /** 「即将结束」提醒提前 3 分钟触发，方便提前操作 */
 const ALERT_LEAD_MINUTES = 3;
@@ -5535,7 +5535,7 @@ function getAlmostEndAlertAt(startAt) {
   return new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000 - ALERT_LEAD_MS);
 }
 
-/** 凌晨 0–7 点（未到 7:00）的闹钟推迟到当天 7:00；界面倒计时/时间展示不变 */
+/** 凌晨 0–7 点（未到 7:00）的提醒推迟到当天 7:00；界面倒计时/时间展示不变 */
 function resolveAlarmDateTime(at) {
   if (!(at instanceof Date) || Number.isNaN(at.getTime())) return null;
   if (at.getHours() >= 7) return at;
@@ -5545,19 +5545,27 @@ function resolveAlarmDateTime(at) {
 }
 
 function resolveAlarmCopyDateTime(startAt) {
-  // 闹钟时间与「即将结束」提醒一致：开始 + 12 小时再提前 3 分钟
+  // 倒计时终点与「即将结束」提醒一致：开始 + 12 小时再提前 3 分钟
   return resolveAlarmDateTime(getAlmostEndAlertAt(startAt));
 }
 
-function formatAlarmCalendarDateTimeLabel(d) {
-  if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+function formatCountdownDurationLabel(diffMs) {
+  const totalSeconds = Math.max(1, Math.ceil(diffMs / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}天${hours}小时${minutes}分钟`;
+  if (hours > 0) return `${hours}小时${minutes}分${pad2(seconds)}秒`;
+  if (minutes > 0) return `${minutes}分${pad2(seconds)}秒`;
+  return `${seconds}秒`;
 }
 
-function buildAlarmCopyText(_name, startAt) {
-  const time = formatAlarmCalendarDateTimeLabel(resolveAlarmCopyDateTime(startAt));
-  if (!time) return '';
-  return `请同时帮我加一个闹钟并加入日历：${time}，标题为周期即将结束，到点提醒我。`;
+function buildAlarmCopyText(_name, startAt, now = new Date()) {
+  const at = resolveAlarmCopyDateTime(startAt);
+  if (!at) return '';
+  const duration = formatCountdownDurationLabel(at.getTime() - now.getTime());
+  return `请帮我设置一个倒计时：${duration}，标题为周期即将结束，到点提醒我。`;
 }
 
 function formatAdminTimeRange(startAt, endAt) {
@@ -6418,8 +6426,8 @@ function buildAdminListItemHtml(row) {
           ` data-expires-at="${expiresAt}"`,
           startAtAttr,
           ` data-time-status="${timeBadge.timeStatus}"`,
-          ' title="点击复制闹钟和日历指令"',
-          ' aria-label="复制闹钟和日历指令"',
+          ' title="点击复制倒计时指令"',
+          ' aria-label="复制倒计时指令"',
           `>${escapeHtml(timeBadge.label)}</button>`,
         ].join('')
         : `<span class="admin-time-status__tag admin-time-status__value" data-expires-at="${expiresAt}"${startAtAttr} data-time-status="${timeBadge.timeStatus}">${escapeHtml(timeBadge.label)}</span>`,
@@ -6717,6 +6725,10 @@ function updateAdminCountdowns() {
       el.classList.add('is-ticking');
     }
     const startAt = parseDateValue(el.getAttribute('data-start-at'));
+    if (el.hasAttribute('data-copy-text')) {
+      const nextCopy = buildAlarmCopyText('', startAt, now);
+      if (nextCopy) el.setAttribute('data-copy-text', nextCopy);
+    }
     container?.classList.toggle(
       'admin-time-status--urgent',
       isCountdownInAlmostEndWindow(startAt, endAt, now),
@@ -8435,7 +8447,12 @@ if (adminListEl) {
     if (copyBtn) {
       e.preventDefault();
       e.stopPropagation();
-      const text = String(copyBtn.getAttribute('data-copy-text') ?? '').trim();
+      let text = String(copyBtn.getAttribute('data-copy-text') ?? '').trim();
+      if (copyBtn.matches('.admin-time-status__value[data-copy-text]')) {
+        const startAt = parseDateValue(copyBtn.getAttribute('data-start-at'));
+        const liveText = buildAlarmCopyText('', startAt);
+        if (liveText) text = liveText;
+      }
       if (!text) return;
       const ok = await copyTextToClipboard(text);
       if (ok) markAdminCopyCurrent(copyBtn);
