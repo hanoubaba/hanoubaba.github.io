@@ -5722,7 +5722,39 @@ function buildAlarmCalendarIcs(id, startAt) {
   ].join('\r\n');
 }
 
-function openAlarmCalendar(id, startAt) {
+function isIosDevice() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function isAndroidDevice() {
+  return /Android|HarmonyOS|HUAWEI|HONOR/i.test(navigator.userAgent);
+}
+
+function cleanIntentText(text) {
+  return String(text ?? '').replace(/[;#]/g, '，');
+}
+
+/** 安卓 / 华为：直接打开系统日历的新建日程页，避免只下载文件 */
+function buildAndroidCalendarIntent(startAt) {
+  const at = resolveAlarmCopyDateTime(startAt);
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return '';
+  const end = new Date(at.getTime() + 15 * 60 * 1000);
+  const title = cleanIntentText('周期即将结束');
+  const detail = cleanIntentText(buildAlarmCopyText('', startAt) || title);
+  return [
+    'intent:#Intent',
+    'action=android.intent.action.INSERT',
+    'type=vnd.android.cursor.dir/event',
+    `S.title=${title}`,
+    `S.description=${detail}`,
+    `l.beginTime=${at.getTime()}`,
+    `l.endTime=${end.getTime()}`,
+    'end',
+  ].join(';');
+}
+
+function downloadAlarmCalendar(id, startAt, ios) {
   const ics = buildAlarmCalendarIcs(id, startAt);
   if (!ics) {
     showToast('无法生成日历');
@@ -5732,13 +5764,33 @@ function openAlarmCalendar(id, startAt) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (!ios) link.download = 'ok-remind.ics';
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function openAlarmCalendar(id, startAt) {
+  const ios = isIosDevice();
+  if (isAndroidDevice()) {
+    const intent = buildAndroidCalendarIntent(startAt);
+    if (!intent) {
+      showToast('无法生成日历');
+      return;
+    }
+    const started = Date.now();
+    window.location.href = intent;
+    showToast('请在日历中确认添加');
+    // 华为等浏览器若拦截了打开日历，页面仍停留时再下载文件兜底
+    setTimeout(() => {
+      if (document.hidden || Date.now() - started > 2500) return;
+      downloadAlarmCalendar(id, startAt, false);
+      showToast('未打开日历，已下载文件，请用日历打开');
+    }, 1600);
+    return;
+  }
+  downloadAlarmCalendar(id, startAt, ios);
   showToast(ios ? '请在日历中确认添加' : '已下载日历文件');
 }
 
