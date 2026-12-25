@@ -1044,14 +1044,6 @@ body.guest-mode .admin-more {
   word-break: break-word;
 }
 
-.admin-item__advice-hint {
-  flex: none;
-  color: var(--primary-deep);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.45;
-}
-
 .admin-item__desc-text {
   flex: 1;
   min-width: 0;

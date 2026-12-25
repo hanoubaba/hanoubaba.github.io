@@ -3777,7 +3777,6 @@ function renderAdminDescriptionHtml(description) {
     '<div class="admin-item__desc">',
     '<button type="button" class="admin-item__advice" aria-expanded="false">',
     `<span class="admin-item__advice-summary">${escapeHtml(summary)}</span>`,
-    '<span class="admin-item__advice-hint">展开</span>',
     `<span class="admin-item__advice-detail" hidden>${escapeHtml(advice)}</span>`,
     '</button>',
     rest ? `<p class="admin-item__desc-text">${escapeHtml(rest)}</p>` : '',
@@ -8426,11 +8425,9 @@ if (adminListEl) {
       const expanded = adviceBtn.getAttribute('aria-expanded') === 'true';
       const detail = adviceBtn.querySelector('.admin-item__advice-detail');
       const summary = adviceBtn.querySelector('.admin-item__advice-summary');
-      const hint = adviceBtn.querySelector('.admin-item__advice-hint');
       adviceBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
       if (detail) detail.hidden = expanded;
       if (summary) summary.hidden = !expanded;
-      if (hint) hint.textContent = expanded ? '展开' : '收起';
       return;
     }
 
