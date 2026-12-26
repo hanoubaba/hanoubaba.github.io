@@ -411,6 +411,7 @@ body.login-mode {
 #front-page[hidden],
 #admin-page[hidden],
 #stats-page[hidden],
+#simple-page[hidden],
 #winrate-page[hidden],
 #methodology-page[hidden],
 #theory-reserve-page[hidden],
@@ -424,7 +425,7 @@ body.login-mode {
 
 /* 游客：仅保留后台管理入口 */
 body.guest-mode #btn-tab-front,
-body.guest-mode #btn-tab-stats,
+body.guest-mode #btn-tab-simple,
 body.guest-mode .admin-more {
   display: none !important;
 }
@@ -1702,6 +1703,125 @@ span.admin-outcome-btn {
   border-color: #fdba74;
   background: #fff7ed;
   color: #9a3412;
+}
+
+.admin-mode-tag--plan {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.admin-item--plan-order {
+  border-color: #93c5fd;
+}
+
+.admin-item__plan-group {
+  background: #f8fbff;
+}
+
+.admin-item__plan-title {
+  margin: 0;
+  padding: 8px var(--admin-tier-pad-x, 8px) 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.admin-item__plan-order {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+  padding: 8px var(--admin-tier-pad-x, 8px);
+  background: #f8fbff;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item,
+.admin-item__plan-order .admin-item__tp-sl-item.admin-copy-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-value {
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value {
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value {
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value {
+  color: #15803d;
+  background: linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%);
+  border: 1px solid #86efac;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value {
+  color: #be123c;
+  background: linear-gradient(180deg, #fff 0%, #ffe4e6 100%);
+  border: 1px solid #fda4af;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value:hover,
+.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value:focus-visible {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+  box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.16);
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value:hover,
+.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value:focus-visible {
+  background: #fef3c7;
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.18);
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value:hover,
+.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value:focus-visible {
+  background: #bbf7d0;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.28);
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value:hover,
+.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value:focus-visible {
+  background: #fecdd3;
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.26);
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value:active {
+  background: #cbd5e1;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value:active {
+  background: #fde68a;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value:active {
+  background: #86efac;
+}
+
+.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value:active {
+  background: #fda4af;
 }
 
 /* 顺势而为卡片：青绿斜纹，区别于趋势绿 / 反趋势橙 */
@@ -3629,7 +3749,7 @@ span.admin-outcome-btn {
     flex-shrink: 0;
   }
 
-  .panel:not(.admin-page):not(.stats-page):not(.winrate-page):not(.methodology-page):not(.theory-reserve-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
+  .panel:not(.admin-page):not(.stats-page):not(.simple-page):not(.winrate-page):not(.methodology-page):not(.theory-reserve-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
     flex-shrink: 0;
   }
 
@@ -4624,6 +4744,7 @@ span.admin-outcome-btn {
 @media (max-width: 480px) {
   .stats-page,
   .winrate-page,
+  .simple-page,
   .methodology-page,
   .theory-reserve-page {
     flex: 1;

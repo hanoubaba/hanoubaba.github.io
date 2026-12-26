@@ -1298,7 +1298,14 @@ function buildTrendAdminConcessions(row) {
 
 const STRATEGY_VIEW_MODE_TREND = 'trend';
 const STRATEGY_VIEW_MODE_COUNTER = 'counter_trend';
+/** 趋势力预测模式暂时关闭，后期再打开 */
+const ADMIN_COUNTER_TREND_MODE_ENABLED = false;
 const STRATEGY_VIEW_MODE_TIER_ASSIST = 'tier_assist';
+const STRATEGY_VIEW_MODE_PLAN = 'plan_order';
+/** 计划委托：数量按配置本金的 50% 计风险 */
+const PLAN_ORDER_CAPITAL_FACTOR = 0.5;
+/** 计划委托：止盈盈利按配置本金的 4.5 倍 */
+const PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE = 4.5;
 
 function normalizeStrategyViewMode(value) {
   if (value === STRATEGY_VIEW_MODE_COUNTER) return STRATEGY_VIEW_MODE_COUNTER;
@@ -1673,8 +1680,37 @@ function buildAssistConcessionsFromRow(row) {
   return buildAssistConcessionItems(from, to, null, decimalPlaces, getAssistDisplayTierOpenCost(row));
 }
 
+function getTrendCorePrice(row) {
+  return toNumber(row?.inputPrice ?? row?.entryPrice);
+}
+
+function getTrendStopPrice(row) {
+  return toNumber(row?.stopLossPrice ?? row?.inputStopLoss);
+}
+
+function canShowPlanOrder(row) {
+  if (getAdminStrategyTypeInfo(row).type !== 'trend') return false;
+  const core = getTrendCorePrice(row);
+  const stop = getTrendStopPrice(row);
+  return core != null && stop != null && core !== stop;
+}
+
+function isAdminPlanOrderView(row) {
+  return canShowPlanOrder(row)
+    && normalizeViewState(row?.viewState).adminPlanOrder === true;
+}
+
+function withAdminPlanOrderFlag(viewState, enabled) {
+  const next = { ...normalizeViewState(viewState) };
+  if (enabled) next.adminPlanOrder = true;
+  else delete next.adminPlanOrder;
+  return next;
+}
+
 function isAdminCounterTrendView(row) {
-  return canShowCounterTrend(row)
+  return ADMIN_COUNTER_TREND_MODE_ENABLED
+    && !isAdminPlanOrderView(row)
+    && canShowCounterTrend(row)
     && normalizeStrategyViewMode(row?.viewMode) === STRATEGY_VIEW_MODE_COUNTER;
 }
 
@@ -1743,20 +1779,27 @@ function arrangeLinkedTierAssistRows(rows) {
 
 async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {}) {
   const id = String(strategyId ?? '').trim();
-  const nextMode = coerceSupportedViewMode(nextViewMode);
+  const requested = String(nextViewMode ?? '').trim();
+  const nextIsPlan = requested === STRATEGY_VIEW_MODE_PLAN;
+  const nextMode = nextIsPlan ? STRATEGY_VIEW_MODE_TREND : coerceSupportedViewMode(nextViewMode);
   if (!id || updatingAdminViewModeIds.has(id)) return false;
   if (normalizeStrategyViewMode(nextViewMode) === STRATEGY_VIEW_MODE_TIER_ASSIST) {
     return false;
   }
-  if (nextMode === STRATEGY_VIEW_MODE_COUNTER && !canShowCounterTrend(row)) {
+  if (nextIsPlan && !canShowPlanOrder(row)) {
+    showToast('当前单据无法切换计划委托');
+    return false;
+  }
+  if (nextMode === STRATEGY_VIEW_MODE_COUNTER && (!ADMIN_COUNTER_TREND_MODE_ENABLED || !canShowCounterTrend(row))) {
     showToast('当前单据无法切换趋势力预测');
     return false;
   }
   const prevViewMode = normalizeStrategyViewMode(row?.viewMode);
   const prevViewState = normalizeViewState(row?.viewState);
-  const nextViewState = extra.viewState !== undefined
+  const baseViewState = extra.viewState !== undefined
     ? normalizeViewState(extra.viewState)
     : prevViewState;
+  const nextViewState = withAdminPlanOrderFlag(baseViewState, nextIsPlan);
   const viewStateChanged = JSON.stringify(nextViewState) !== JSON.stringify(prevViewState);
   if (prevViewMode === nextMode && !viewStateChanged) return true;
 
@@ -1770,7 +1813,7 @@ async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {
   let ok = true;
   try {
     const patch = { viewMode: nextMode };
-    if (viewStateChanged || extra.viewState !== undefined) {
+    if (viewStateChanged || extra.viewState !== undefined || nextIsPlan || prevViewState.adminPlanOrder === true) {
       patch.viewState = nextViewState;
     }
     await updateStrategyView(id, patch);
@@ -2479,10 +2522,10 @@ function syncGuestAccessUI() {
   const guest = isGuestAccount();
   document.body.classList.toggle('guest-mode', guest);
   const btnFront = document.getElementById('btn-tab-front');
-  const btnStats = document.getElementById('btn-tab-stats');
+  const btnSimple = document.getElementById('btn-tab-simple');
   const moreWrap = document.querySelector('.admin-more');
   if (btnFront) btnFront.hidden = guest;
-  if (btnStats) btnStats.hidden = guest;
+  if (btnSimple) btnSimple.hidden = guest;
   if (moreWrap) moreWrap.hidden = guest;
   if (guest) closeAdminMoreMenu();
 }
@@ -3978,6 +4021,50 @@ function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   if (cushioned == null) return formatAdminPriceFromValue(stopLoss, decimalPlaces) || '—';
   const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
   return formatTrimmedFixedDecimals(cushioned, decimals);
+}
+
+function buildAdminPlanOrderDisplay(row) {
+  const core = getTrendCorePrice(row);
+  const stop = getTrendStopPrice(row);
+  const capital = Number(getAdminTierFixedOpenCost(row));
+  const decimalPlaces = getAdminPriceDecimalPlacesFromRow(row);
+  if (core == null || stop == null || core === stop || !(capital > 0)) return null;
+  const trendSide = getTrendPositionSide(row);
+  const side = trendSide === 'short' ? 'long' : 'short';
+  const price = stop;
+  const planStop = core;
+  const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
+  const tpR = PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE / PLAN_ORDER_CAPITAL_FACTOR;
+  const tp = calcTakeProfit(price, planStop, tpR);
+  if (qtyRaw == null || !(qtyRaw > 0) || tp == null) return null;
+  return {
+    side,
+    price: formatAdminPriceFromValue(price, decimalPlaces) || formatTrimmedFixedDecimals(price, decimalPlaces),
+    quantity: formatQuantity(qtyRaw),
+    takeProfit: formatAdminPriceFromValue(tp, decimalPlaces) || formatTrimmedFixedDecimals(tp, decimalPlaces),
+    stopLoss: formatAdminPriceFromValue(planStop, decimalPlaces) || formatTrimmedFixedDecimals(planStop, decimalPlaces),
+  };
+}
+
+function renderAdminPlanOrderGridHtml(plan, title) {
+  return [
+    `<p class="admin-item__plan-title">${escapeHtml(title)}</p>`,
+    `<div class="admin-item__plan-order" aria-label="${escapeHtml(title)}">`,
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '价格', plan.price, `${title}价格`),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantity, `${title}数量`),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfit, `${title}止盈`),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLoss, `${title}止损`),
+    '</div>',
+  ].join('');
+}
+
+function renderAdminPlanOrderHtml(plan) {
+  if (!plan) return '';
+  return [
+    '<div class="admin-item__plan-group" aria-label="计划委托">',
+    renderAdminPlanOrderGridHtml(plan, '止损反开'),
+    '</div>',
+  ].join('');
 }
 
 function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLossLabel, {
@@ -6221,10 +6308,11 @@ function getAdminCurrentModeTagHtml(row) {
   const id = String(row?.id ?? '').trim();
   if (!id) return '';
   const syncing = updatingAdminViewModeIds.has(id);
+  const isPlan = isAdminPlanOrderView(row);
   const isCounter = isAdminCounterTrendView(row);
-  const canCycle = (isCounter || canShowCounterTrend(row)) && !syncing;
-  const label = isCounter ? '趋势力预测' : '趋势立项';
-  const mod = isCounter ? 'counter' : 'trend';
+  const canCycle = (isPlan || isCounter || (ADMIN_COUNTER_TREND_MODE_ENABLED && canShowCounterTrend(row)) || canShowPlanOrder(row)) && !syncing;
+  const label = isPlan ? '计划委托' : (isCounter ? '趋势力预测' : '趋势立项');
+  const mod = isPlan ? 'plan' : (isCounter ? 'counter' : 'trend');
   if (!canCycle) {
     return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
   }
@@ -6242,8 +6330,12 @@ function getAdminCurrentModeTagHtml(row) {
 
 
 function getNextCycledViewMode(row) {
-  if (isAdminCounterTrendView(row)) return STRATEGY_VIEW_MODE_TREND;
-  if (canShowCounterTrend(row)) return STRATEGY_VIEW_MODE_COUNTER;
+  if (isAdminPlanOrderView(row)) return STRATEGY_VIEW_MODE_TREND;
+  if (isAdminCounterTrendView(row)) {
+    return canShowPlanOrder(row) ? STRATEGY_VIEW_MODE_PLAN : STRATEGY_VIEW_MODE_TREND;
+  }
+  if (ADMIN_COUNTER_TREND_MODE_ENABLED && canShowCounterTrend(row)) return STRATEGY_VIEW_MODE_COUNTER;
+  if (canShowPlanOrder(row)) return STRATEGY_VIEW_MODE_PLAN;
   return null;
 }
 
@@ -6251,11 +6343,15 @@ function buildAdminListItemHtml(row) {
   const rawId = String(row?.id ?? '').trim();
   const id = escapeHtml(rawId);
   const sideRaw = String(row?.positionSide ?? '').trim();
-  const showCounterTrend = Boolean(rawId && isAdminCounterTrendView(row));
+  const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
+  const planOrder = showPlanOrder ? buildAdminPlanOrderDisplay(row) : null;
+  const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
   const showTierAssistView = Boolean(rawId && isAdminTierAssistView(row));
   const linkedTier = showTierAssistView ? buildLinkedTierAssistDisplay(row) : null;
   const baseSideMod = getPositionSideMod(sideRaw);
-  const sideMod = linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod;
+  const sideMod = planOrder
+    ? getPositionSideMod(planOrder.side)
+    : (linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod);
   const strategyType = getAdminStrategyTypeInfo(row);
   const isAssistStrategy = strategyType.type === 'assist';
   const isTierAssistStrategy = strategyType.type === 'tier_assist';
@@ -6336,6 +6432,7 @@ function buildAdminListItemHtml(row) {
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
     && strategyType.type === 'trend'
+    && !showPlanOrder
     && !showTierAssistView
     && !isAssistLikeStrategy
     && !isTierAssistStrategy,
@@ -6350,7 +6447,9 @@ function buildAdminListItemHtml(row) {
   const sideTagHtml = sideLabel
     ? `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="${sideLabel}">${sideLabel}</span>`
     : '';
-  const tableBodyHtml = [
+  const tableBodyHtml = showPlanOrder
+    ? renderAdminPlanOrderHtml(planOrder)
+    : [
       renderAdminConcessionsHtml(concessions, stopLabel, {
         priceDecimalPlaces,
         assistLabels: isAssistLikeStrategy,
@@ -6451,7 +6550,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -7799,6 +7898,7 @@ function setPage(mode, options = {}) {
   const front = document.getElementById('front-page');
   const admin = document.getElementById('admin-page');
   const stats = document.getElementById('stats-page');
+  const simple = document.getElementById('simple-page');
   const winrate = document.getElementById('winrate-page');
   const methodology = document.getElementById('methodology-page');
   const theoryReserve = document.getElementById('theory-reserve-page');
@@ -7808,6 +7908,7 @@ function setPage(mode, options = {}) {
   const observations = document.getElementById('observations-page');
   const btnFront = document.getElementById('btn-tab-front');
   const btnAdmin = document.getElementById('btn-tab-admin');
+  const btnSimple = document.getElementById('btn-tab-simple');
   const btnStats = document.getElementById('btn-tab-stats');
   const btnWinrate = document.getElementById('btn-tab-winrate');
   const btnMethodology = document.getElementById('btn-tab-methodology');
@@ -7816,7 +7917,7 @@ function setPage(mode, options = {}) {
   const btnPlaybook = document.getElementById('btn-tab-playbook');
   const btnCases = document.getElementById('btn-tab-cases');
   const btnObservations = document.getElementById('btn-tab-observations');
-  if (!front || !admin || !stats || !winrate || !methodology || !theoryReserve || !aiAnalysis || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnAiAnalysis || !btnPlaybook || !btnCases || !btnObservations) return;
+  if (!front || !admin || !stats || !simple || !winrate || !methodology || !theoryReserve || !aiAnalysis || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnSimple || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnAiAnalysis || !btnPlaybook || !btnCases || !btnObservations) return;
 
   // 兼容旧入口：trend / assist 都归入前台
   let requestedMode = mode;
@@ -7833,12 +7934,13 @@ function setPage(mode, options = {}) {
     requestedFrontMode = null;
   }
 
-  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'ai-analysis', 'playbook', 'cases', 'observations', 'front'];
+  const allowedPages = ['admin', 'stats', 'simple', 'winrate', 'methodology', 'theory-reserve', 'ai-analysis', 'playbook', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
   const wasEditing = Boolean(editingStrategyId);
   const toAdmin = normalizedMode === 'admin';
   const toStats = normalizedMode === 'stats';
+  const toSimple = normalizedMode === 'simple';
   const toWinrate = normalizedMode === 'winrate';
   const toMethodology = normalizedMode === 'methodology';
   const toTheoryReserve = normalizedMode === 'theory-reserve';
@@ -7854,6 +7956,7 @@ function setPage(mode, options = {}) {
   front.hidden = !toFront;
   admin.hidden = !toAdmin;
   stats.hidden = !toStats;
+  simple.hidden = !toSimple;
   winrate.hidden = !toWinrate;
   methodology.hidden = !toMethodology;
   theoryReserve.hidden = !toTheoryReserve;
@@ -7866,8 +7969,9 @@ function setPage(mode, options = {}) {
   btnFront.setAttribute('aria-selected', toFront ? 'true' : 'false');
   btnAdmin.classList.toggle('is-active', toAdmin);
   btnAdmin.setAttribute('aria-selected', toAdmin ? 'true' : 'false');
+  btnSimple.classList.toggle('is-active', toSimple);
+  btnSimple.setAttribute('aria-selected', toSimple ? 'true' : 'false');
   btnStats.classList.toggle('is-active', toStats);
-  btnStats.setAttribute('aria-selected', toStats ? 'true' : 'false');
   btnWinrate.classList.toggle('is-active', toWinrate);
   btnPlaybook.classList.toggle('is-active', toPlaybook);
   btnPlaybook.setAttribute('aria-selected', toPlaybook ? 'true' : 'false');
@@ -7879,7 +7983,7 @@ function setPage(mode, options = {}) {
 
   const moreToggle = document.getElementById('admin-more-toggle');
   if (moreToggle) {
-    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toTheoryReserve || toAiAnalysis || toPlaybook || toCases);
+    moreToggle.classList.toggle('is-active', toStats || toWinrate || toObservations || toMethodology || toTheoryReserve || toAiAnalysis || toPlaybook || toCases);
   }
   closeAdminMoreMenu();
 
@@ -7907,6 +8011,11 @@ function setPage(mode, options = {}) {
     resetAssistPage();
     resetAdminPageState();
     renderConfigPage().catch(() => {});
+  } else if (toSimple) {
+    pendingAdminFocusId = '';
+    resetFrontPage();
+    resetAssistPage();
+    resetAdminPageState();
   } else if (toWinrate) {
     pendingAdminFocusId = '';
     resetFrontPage();
@@ -8193,6 +8302,8 @@ const btnTabFront = document.getElementById('btn-tab-front');
 if (btnTabFront) btnTabFront.addEventListener('click', () => setPage('front'));
 const btnTabAdmin = document.getElementById('btn-tab-admin');
 if (btnTabAdmin) btnTabAdmin.addEventListener('click', () => setPage('admin'));
+const btnTabSimple = document.getElementById('btn-tab-simple');
+if (btnTabSimple) btnTabSimple.addEventListener('click', () => setPage('simple'));
 const btnTabStats = document.getElementById('btn-tab-stats');
 if (btnTabStats) btnTabStats.addEventListener('click', () => setPage('stats'));
 document.querySelectorAll('[data-unit-cost]').forEach((btn) => {

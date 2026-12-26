@@ -37,11 +37,12 @@
           <div class="page-switch" role="tablist" aria-label="页面切换">
           <button id="btn-tab-front" type="button" class="page-switch__btn" role="tab" aria-selected="false">前台</button>
           <button id="btn-tab-admin" type="button" class="page-switch__btn is-active" role="tab" aria-selected="true">后台管理</button>
-          <button id="btn-tab-stats" type="button" class="page-switch__btn" role="tab" aria-selected="false">配置菜单</button>
+          <button id="btn-tab-simple" type="button" class="page-switch__btn" role="tab" aria-selected="false">大道至简</button>
           </div>
           <div class="admin-more">
             <button id="admin-more-toggle" type="button" class="admin-more__toggle" aria-label="更多" aria-haspopup="menu" aria-expanded="false" aria-controls="admin-more-menu">···</button>
             <div id="admin-more-menu" class="admin-more__menu" role="menu" hidden>
+              <button id="btn-tab-stats" type="button" class="admin-more__item" role="menuitem">配置菜单</button>
               <button id="btn-tab-winrate" type="button" class="admin-more__item" role="menuitem">数据统计</button>
               <button id="btn-tab-ai-analysis" type="button" class="admin-more__item" role="menuitem">AI分析</button>
               <button id="btn-tab-methodology" type="button" class="admin-more__item" role="menuitem">方法论</button>
@@ -96,6 +97,23 @@
         </div>
       </div>
       <div id="admin-list" class="admin-list"></div>
+    </section>
+
+    <section id="simple-page" class="panel methodology-page simple-page" aria-label="大道至简" hidden>
+      <div class="methodology-content">
+        <article class="methodology-section">
+          <h3 class="methodology-section__title">大道至简</h3>
+          <div class="methodology-section__body">
+            <ul class="methodology-section__list">
+              <li>严格模式</li>
+              <li>一次性策略</li>
+              <li>轻仓保底</li>
+              <li>确认加仓</li>
+              <li>止损反开</li>
+            </ul>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section id="stats-page" class="panel stats-page config-page" aria-label="配置菜单" hidden>
