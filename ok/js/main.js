@@ -321,19 +321,19 @@ const CONCESSION_RATES_BASIC = [
 ];
 /**
  * 追模式做空档位：20% / -20%
- * 本金按 2 : 8 分配
+ * 本金按 8 : 2 分配
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 2 / 10 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 8 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 8 / 10 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 2 / 10 },
 ];
 /**
  * 追模式做多档位：20% / -20%
- * 本金按 2 : 8 分配
+ * 本金按 8 : 2 分配
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 2 / 10 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 8 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 8 / 10 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 2 / 10 },
 ];
 /** 旧追模式三档，仅用于已保存单据的展示 */
 const LEGACY_CHASE_TIER_DEFS = [
@@ -416,7 +416,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（本金按 2:8 分配） */
+/** 追模式：做多 / 做空各自固定档位（本金按 8:2 分配） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -429,7 +429,7 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义顺序（本金 2、8 从前到后） */
+/** 追模式展示：按定义顺序（本金 8、2 从前到后） */
 function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
@@ -2167,12 +2167,12 @@ const AI_ANALYSIS_SECTIONS = [
       '开单环境暂不作为开单条件。',
       '信号：15分钟 MA7 / EMA21 / MA25 三线交叉同向。',
       '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多）。',
-      '两档挂单：20% / -20%，本金 2:8，按风险计算数量。',
+      '两档挂单：20% / -20%，本金 8:2，按风险计算数量。',
       '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；-20% 档继续挂到 12 小时。',
       '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。不做反开。',
       '周期节点：单据有效期 12 小时（原 10 小时）。回测挂单有效期 10h→12h 几乎无差别（+34.2R → +33.7R）；但成交后提前到 10 小时平仓会降到 +30.8R，持有满 12 小时更好。',
       '开单过滤：空间（核心到止损）≥0.7%。',
-      '现行口径：两档 2:8，止盈 2.5R 或 12 小时，保留日线方向、空间、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
+      '现行口径：两档 8:2，止盈 2.5R 或 12 小时，保留日线方向、空间、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
     ],
   },
   {
@@ -2253,10 +2253,11 @@ const THEORY_RESERVE_SECTIONS = [
       '失败就减仓重来。',
       '防御性做单：一次性策略、开单带止盈、不反向开单、时间限制、已结束加拐点保守离场',
       '孤独是最大的心病。',
-      '机会九成出现在非正常时间。',
+      '机会是等出来的。最好的机会形态是震荡+假信号确认，其他都是小打小闹',
+      '轻仓试探，二次确认再重仓出击',
       '分析因素：形态，时间，空间，止盈(阻力位/支撑位），止损。',
       '形态第一，空间第二，时间参考(形态要严，时间可以宽），止盈支撑。',
-      '震荡(＜1）＋假信号＝趋势',
+      '震荡(＜1）＋假信号确认＝趋势99%确定（双倍开单）',
       '震荡(＜1）＋止损 = 下一次',
       '指标：ma7/25 ema21。',
       '信号：三线齐飞',
