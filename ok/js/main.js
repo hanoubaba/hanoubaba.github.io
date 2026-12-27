@@ -519,8 +519,8 @@ const ASSIST_TIER_RATES_LEGACY_10_TO_100 = Array.from({ length: 10 }, (_, index)
 const ASSIST_TIER_RATES_LEGACY_20_TO_100 = Array.from({ length: 9 }, (_, index) => (index + 2) / 10);
 const ASSIST_TITLE_SUFFIX = ' (顺势而为)';
 const TIER_ASSIST_TITLE_SUFFIX = ' (趋势辅助)';
-/** 前台不再填写名称；库表仍要求 strategy_name，新建单据写入默认值 */
-const DEFAULT_STRATEGY_NAME = 'btm';
+/** 前台名称默认值；新建单据写入该名称 */
+const DEFAULT_STRATEGY_NAME = 'btc';
 /** 趋势辅助：与趋势立项同为 5 档，每档固定本金 */
 const TIER_ASSIST_RATES = [
   { rate: 0.5, label: '50%（手动）', costShare: 1 / 2 },
@@ -1486,6 +1486,14 @@ function canShowCounterTrend(row) {
 
 function getStrategyNameKey(name) {
   return formatStrategyCardTitle(name);
+}
+
+function isDemoStrategyName(name) {
+  return getStrategyNameKey(name) === 'demo';
+}
+
+function isDemoStrategy(row) {
+  return isDemoStrategyName(row?.strategyName ?? row?.strategy_name);
 }
 
 function findRelatedTrendRow(row) {
@@ -3576,11 +3584,20 @@ function stripOrderAdviceText(text) {
   return kept.join('\n').trim();
 }
 
+function syncRemarkInputHeight() {
+  const remarkEl = document.getElementById('remark-input');
+  if (!remarkEl) return;
+  remarkEl.style.height = '0px';
+  const minHeight = Number.parseFloat(getComputedStyle(remarkEl).minHeight) || 0;
+  remarkEl.style.height = `${Math.max(remarkEl.scrollHeight, minHeight)}px`;
+}
+
 function setRemarkAdviceText(adviceText) {
   const remarkEl = document.getElementById('remark-input');
   if (!remarkEl) return;
   const rest = stripOrderAdviceText(remarkEl.value);
   remarkEl.value = [adviceText, rest].filter(Boolean).join('\n');
+  syncRemarkInputHeight();
 }
 
 function clearOrderAdvice() {
@@ -3596,6 +3613,10 @@ function getTrendStartAtForAdvice() {
 
 /** 返回 { limits: 不满足的开单限制文案[] }；被更新的请求覆盖时返回 null */
 async function refreshOrderAdvice(open, stop, { force = false } = {}) {
+  if (isDemoStrategyName(getSubmitStrategyName())) {
+    clearOrderAdvice();
+    return { lossStreak: 0 };
+  }
   const requestId = ++orderAdviceRequestId;
   const excludeId = String(editingStrategyId ?? '');
   const startAt = getTrendStartAtForAdvice();
@@ -3637,6 +3658,9 @@ function getStrategyDescription(scope = getFrontFormScope()) {
 }
 
 function getSubmitStrategyName() {
+  const nameEl = document.getElementById('name-input');
+  const typed = String(nameEl?.value ?? '').trim();
+  if (typed) return typed;
   if (editingStrategyId && editingStrategyPreserve) {
     const preserved = String(editingStrategyPreserve.strategyName ?? '').trim();
     if (preserved) return preserved;
@@ -3645,12 +3669,18 @@ function getSubmitStrategyName() {
 }
 
 function populateTrendFormFromRow(row) {
+  const nameEl = document.getElementById('name-input');
   const openEl = document.getElementById('open-price-input');
   const stopEl = document.getElementById('stop-price-input');
   const remarkEl = document.getElementById('remark-input');
+  if (nameEl) nameEl.value = String(row?.strategyName ?? '').trim() || DEFAULT_STRATEGY_NAME;
   if (openEl) openEl.value = String(row?.inputPrice ?? '').trim();
   if (stopEl) stopEl.value = String(row?.inputStopLoss ?? '').trim();
-  if (remarkEl) remarkEl.value = String(row?.description ?? '').trim();
+  if (remarkEl) {
+    const description = String(row?.description ?? '').trim();
+    remarkEl.value = isDemoStrategy(row) ? stripOrderAdviceText(description) : description;
+  }
+  syncRemarkInputHeight();
   setFrontTimeframeMode(row?.timeframe || getConfiguredDefaultTimeframe(), { refresh: false, scope: 'trend', allowHistorical: true });
   const startSlot = getStartSlotValueFromRow(row);
   setStartTimeUserPicked(true, 'trend');
@@ -3674,6 +3704,7 @@ function readFrontFormDraft(scope) {
   const isAssist = scope === 'assist';
   const { sel } = getStartTimeFieldEls(isAssist ? 'assist' : 'trend');
   return {
+    name: String(document.getElementById('name-input')?.value ?? ''),
     timeframe: getTimeframeMode(isAssist ? 'assist' : 'trend'),
     startTime: String(sel?.value ?? '').trim(),
     startTimePicked: isStartTimeUserPicked(isAssist ? 'assist' : 'trend'),
@@ -3684,8 +3715,10 @@ function readFrontFormDraft(scope) {
 
 function applyFrontFormDraft(draft, scope) {
   const isAssist = scope === 'assist';
+  const nameEl = document.getElementById('name-input');
   const priceAEl = document.getElementById(isAssist ? 'assist-from-input' : 'open-price-input');
   const priceBEl = document.getElementById(isAssist ? 'assist-to-input' : 'stop-price-input');
+  if (nameEl && !isAssist) nameEl.value = String(draft.name ?? '').trim() || DEFAULT_STRATEGY_NAME;
   if (priceAEl) priceAEl.value = draft.priceA ?? '';
   if (priceBEl) priceBEl.value = draft.priceB ?? '';
   setFrontTimeframeMode(
@@ -3805,8 +3838,9 @@ function splitOrderAdviceBlock(description) {
   return { advice: advice.join('\n').trim(), rest: rest.join('\n').trim() };
 }
 
-function renderAdminDescriptionHtml(description) {
-  const text = String(description ?? '').trim();
+function renderAdminDescriptionHtml(description, { hideAdvice = false } = {}) {
+  const raw = String(description ?? '').trim();
+  const text = hideAdvice ? stripOrderAdviceText(raw) : raw;
   if (!text) return '';
   const { advice, rest } = splitOrderAdviceBlock(text);
   if (!advice) {
@@ -5112,6 +5146,17 @@ function autoGenerateIfReady() {
 
 if (openInput) openInput.addEventListener('input', autoGenerateIfReady);
 if (stopInput) stopInput.addEventListener('input', autoGenerateIfReady);
+const nameInput = document.getElementById('name-input');
+if (nameInput) {
+  nameInput.addEventListener('input', autoGenerateIfReady);
+  nameInput.addEventListener('keydown', onEnter);
+}
+const remarkInput = document.getElementById('remark-input');
+if (remarkInput) {
+  remarkInput.addEventListener('input', syncRemarkInputHeight);
+  syncRemarkInputHeight();
+}
+window.addEventListener('resize', syncRemarkInputHeight);
 
 function resetFrontPage() {
   closeMobileTimePicker();
@@ -5121,8 +5166,10 @@ function resetFrontPage() {
   rebuildStartTimeOptions(null, { scope: 'trend' });
   if (openInput) openInput.value = '';
   if (stopInput) stopInput.value = '';
+  if (nameInput) nameInput.value = DEFAULT_STRATEGY_NAME;
   const remarkEl = document.getElementById('remark-input');
   if (remarkEl) remarkEl.value = '';
+  syncRemarkInputHeight();
   const errEl = document.getElementById('error');
   if (errEl) errEl.textContent = '';
   clearStrategyState();
@@ -6343,6 +6390,7 @@ function buildAdminListItemHtml(row) {
   const rawId = String(row?.id ?? '').trim();
   const id = escapeHtml(rawId);
   const sideRaw = String(row?.positionSide ?? '').trim();
+  const nameRaw = String(row?.strategyName ?? '').trim();
   const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
   const planOrder = showPlanOrder ? buildAdminPlanOrderDisplay(row) : null;
   const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
@@ -6538,8 +6586,12 @@ function buildAdminListItemHtml(row) {
   const timeframeTagHtml = strategyType.type === 'trend'
     ? getTimeframeTagHtml(row?.timeframe)
     : '';
+  const titleHtml = nameRaw
+    ? `<span class="admin-item__title">${escapeHtml(formatStrategyCardTitle(nameRaw))}</span>`
+    : '';
   const titleGroupHtml = [
     '<div class="admin-item__title-wrap">',
+    titleHtml,
     sideTagHtml,
     timeframeTagHtml,
     currentModeTagHtml,
@@ -6550,7 +6602,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}">`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${nameRaw ? ` data-strategy-name="${escapeHtml(formatStrategyCardTitle(nameRaw))}"` : ''}>`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -6564,6 +6616,7 @@ function buildAdminListItemHtml(row) {
       isTierAssistStrategy
         ? stripTierAssistMetaDescription(row?.description)
         : row?.description,
+      { hideAdvice: isDemoStrategy(row) },
     ),
     isTierAssistStrategy
       ? ''
@@ -6571,7 +6624,7 @@ function buildAdminListItemHtml(row) {
         '<div class="admin-item__sub">',
         `<span class="admin-item__time-range"${timeRange ? ' aria-label="时间范围"' : ' aria-hidden="true"'}>${timeRange || ''}</span>`,
         '<div class="admin-item__sub-actions">',
-        (rawId && !isAdminSelectionMode)
+        (rawId && !isAdminSelectionMode && !isDemoStrategy(row))
           ? (() => {
             const outcomeInfo = getOutcomeStatusInfo(row?.outcomeStatus);
             const outcomeStatus = normalizeOutcomeStatus(row?.outcomeStatus);
@@ -8073,6 +8126,7 @@ function setPage(mode, options = {}) {
       frontMode = normalizeFrontMode(requestedFrontMode);
     }
     setFrontMode(frontMode, { force: options.forceFrontMode === true });
+    syncRemarkInputHeight();
     if (preserveFrontForm) {
       updateSaveButtonLabels();
       updateHeaderClearButton();
@@ -8112,13 +8166,21 @@ async function copyStrategyOutput() {
   logSave('info', '点击保存');
   const btn = document.getElementById('btn-copy-strategy');
   const errEl = document.getElementById('error');
-  const name = getSubmitStrategyName();
+  const nameEl = document.getElementById('name-input');
+  const name = String(nameEl?.value ?? '').trim();
   logSave('info', '保存前状态', {
     currentPage,
+    name,
     hasCopyText: Boolean(currentStrategyCopyText),
     hasRecord: Boolean(currentStrategyRecord),
     copyTextLength: currentStrategyCopyText.length,
   });
+  if (!name) {
+    logSave('warn', '前端拦截：未填写名称');
+    if (errEl) errEl.textContent = '保存前请填写名称。';
+    flashCopyStrategyBtn(btn, '请填名称');
+    return;
+  }
   if (errEl) errEl.textContent = '';
   const text = currentStrategyCopyText;
   if (!text) {
@@ -8153,11 +8215,13 @@ async function copyStrategyOutput() {
     const adviceOpen = Number(currentStrategyRecord.inputPrice);
     const adviceStop = Number(currentStrategyRecord.inputStopLoss);
     const isEditing = Boolean(editingStrategyId);
-    if (adviceOpen > 0 && adviceStop > 0) {
+    if (adviceOpen > 0 && adviceStop > 0 && !isDemoStrategyName(name)) {
       const advice = await refreshOrderAdvice(adviceOpen, adviceStop, { force: true });
       if (advice?.lossStreak >= ORDER_ADVICE_RULES.lossStreakPause) {
         logSave('info', '连续亏损达到提示阈值', { lossStreak: advice.lossStreak });
       }
+    } else if (isDemoStrategyName(name)) {
+      clearOrderAdvice();
     }
     const record = enrichStrategyRecordForSubmit({
       ...currentStrategyRecord,

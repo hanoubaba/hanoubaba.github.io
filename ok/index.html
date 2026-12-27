@@ -59,7 +59,12 @@
     <section id="front-page" hidden>
     <div id="front-trend-panel">
     <section class="panel" aria-label="参数输入">
-      <div id="start-time-field" class="field">
+      <label class="field">
+        <span class="field-label">名称</span>
+        <input id="name-input" class="field-input" name="name" autocomplete="off" value="btc" />
+      </label>
+
+      <div id="start-time-field" class="field field--spaced">
         <span class="field-label" id="start-time-label">开始时间</span>
         <select id="start-time" class="field-input field-input--select" aria-labelledby="start-time-label" autocomplete="off"></select>
         <button id="start-time-trigger" class="field-input field-input--select start-time-trigger" type="button" hidden aria-labelledby="start-time-label" aria-haspopup="dialog" aria-controls="start-time-picker">请选择开始时间</button>
@@ -110,7 +115,16 @@
               <li>轻仓保底</li>
               <li>确认加仓</li>
               <li>止损反开</li>
-              <li>形态破坏就走，别不舍得</li>
+              <li>形态破坏就空仓</li>
+              <li>
+                生命周期
+                <ul class="methodology-section__sublist">
+                  <li>主线（包括止损反开）</li>
+                  <li>主线结束（时间空间形态满足止盈反开）</li>
+                  <li>反向止盈结束</li>
+                </ul>
+              </li>
+              <li>震荡止盈小，趋势止盈大</li>
             </ul>
           </div>
         </article>
