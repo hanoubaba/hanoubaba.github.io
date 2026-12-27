@@ -1880,6 +1880,18 @@ function normalizeStrategyGrade(grade) {
 const SAVE_LOG_PREFIX = '[strategy-save]';
 const METHODOLOGY_SECTIONS = [
   {
+    title: '大道至简',
+    items: [
+      '严格模式',
+      '一次性策略',
+      '轻仓保底',
+      '确认加仓',
+      '止损反开',
+      '形态破坏就走',
+      '生命周期：主线（包括止损反开）、主线结束（时间空间形态满足止盈反开）、反向止盈结束',
+    ],
+  },
+  {
     title: '核心',
     items: [
       '右侧交易，趋势立项。风控第一，收益第二，策略唯一。',
@@ -2534,10 +2546,10 @@ function syncGuestAccessUI() {
   const guest = isGuestAccount();
   document.body.classList.toggle('guest-mode', guest);
   const btnFront = document.getElementById('btn-tab-front');
-  const btnSimple = document.getElementById('btn-tab-simple');
+  const btnStats = document.getElementById('btn-tab-stats');
   const moreWrap = document.querySelector('.admin-more');
   if (btnFront) btnFront.hidden = guest;
-  if (btnSimple) btnSimple.hidden = guest;
+  if (btnStats) btnStats.hidden = guest;
   if (moreWrap) moreWrap.hidden = guest;
   if (guest) closeAdminMoreMenu();
 }
@@ -7964,7 +7976,6 @@ function setPage(mode, options = {}) {
   const front = document.getElementById('front-page');
   const admin = document.getElementById('admin-page');
   const stats = document.getElementById('stats-page');
-  const simple = document.getElementById('simple-page');
   const winrate = document.getElementById('winrate-page');
   const methodology = document.getElementById('methodology-page');
   const theoryReserve = document.getElementById('theory-reserve-page');
@@ -7974,7 +7985,6 @@ function setPage(mode, options = {}) {
   const observations = document.getElementById('observations-page');
   const btnFront = document.getElementById('btn-tab-front');
   const btnAdmin = document.getElementById('btn-tab-admin');
-  const btnSimple = document.getElementById('btn-tab-simple');
   const btnStats = document.getElementById('btn-tab-stats');
   const btnWinrate = document.getElementById('btn-tab-winrate');
   const btnMethodology = document.getElementById('btn-tab-methodology');
@@ -7983,7 +7993,7 @@ function setPage(mode, options = {}) {
   const btnPlaybook = document.getElementById('btn-tab-playbook');
   const btnCases = document.getElementById('btn-tab-cases');
   const btnObservations = document.getElementById('btn-tab-observations');
-  if (!front || !admin || !stats || !simple || !winrate || !methodology || !theoryReserve || !aiAnalysis || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnSimple || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnAiAnalysis || !btnPlaybook || !btnCases || !btnObservations) return;
+  if (!front || !admin || !stats || !winrate || !methodology || !theoryReserve || !aiAnalysis || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnAiAnalysis || !btnPlaybook || !btnCases || !btnObservations) return;
 
   // 兼容旧入口：trend / assist 都归入前台
   let requestedMode = mode;
@@ -8000,13 +8010,12 @@ function setPage(mode, options = {}) {
     requestedFrontMode = null;
   }
 
-  const allowedPages = ['admin', 'stats', 'simple', 'winrate', 'methodology', 'theory-reserve', 'ai-analysis', 'playbook', 'cases', 'observations', 'front'];
+  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'ai-analysis', 'playbook', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
   const wasEditing = Boolean(editingStrategyId);
   const toAdmin = normalizedMode === 'admin';
   const toStats = normalizedMode === 'stats';
-  const toSimple = normalizedMode === 'simple';
   const toWinrate = normalizedMode === 'winrate';
   const toMethodology = normalizedMode === 'methodology';
   const toTheoryReserve = normalizedMode === 'theory-reserve';
@@ -8022,7 +8031,6 @@ function setPage(mode, options = {}) {
   front.hidden = !toFront;
   admin.hidden = !toAdmin;
   stats.hidden = !toStats;
-  simple.hidden = !toSimple;
   winrate.hidden = !toWinrate;
   methodology.hidden = !toMethodology;
   theoryReserve.hidden = !toTheoryReserve;
@@ -8035,9 +8043,8 @@ function setPage(mode, options = {}) {
   btnFront.setAttribute('aria-selected', toFront ? 'true' : 'false');
   btnAdmin.classList.toggle('is-active', toAdmin);
   btnAdmin.setAttribute('aria-selected', toAdmin ? 'true' : 'false');
-  btnSimple.classList.toggle('is-active', toSimple);
-  btnSimple.setAttribute('aria-selected', toSimple ? 'true' : 'false');
   btnStats.classList.toggle('is-active', toStats);
+  btnStats.setAttribute('aria-selected', toStats ? 'true' : 'false');
   btnWinrate.classList.toggle('is-active', toWinrate);
   btnPlaybook.classList.toggle('is-active', toPlaybook);
   btnPlaybook.setAttribute('aria-selected', toPlaybook ? 'true' : 'false');
@@ -8049,7 +8056,7 @@ function setPage(mode, options = {}) {
 
   const moreToggle = document.getElementById('admin-more-toggle');
   if (moreToggle) {
-    moreToggle.classList.toggle('is-active', toStats || toWinrate || toObservations || toMethodology || toTheoryReserve || toAiAnalysis || toPlaybook || toCases);
+    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toTheoryReserve || toAiAnalysis || toPlaybook || toCases);
   }
   closeAdminMoreMenu();
 
@@ -8077,11 +8084,6 @@ function setPage(mode, options = {}) {
     resetAssistPage();
     resetAdminPageState();
     renderConfigPage().catch(() => {});
-  } else if (toSimple) {
-    pendingAdminFocusId = '';
-    resetFrontPage();
-    resetAssistPage();
-    resetAdminPageState();
   } else if (toWinrate) {
     pendingAdminFocusId = '';
     resetFrontPage();
@@ -8377,8 +8379,6 @@ const btnTabFront = document.getElementById('btn-tab-front');
 if (btnTabFront) btnTabFront.addEventListener('click', () => setPage('front'));
 const btnTabAdmin = document.getElementById('btn-tab-admin');
 if (btnTabAdmin) btnTabAdmin.addEventListener('click', () => setPage('admin'));
-const btnTabSimple = document.getElementById('btn-tab-simple');
-if (btnTabSimple) btnTabSimple.addEventListener('click', () => setPage('simple'));
 const btnTabStats = document.getElementById('btn-tab-stats');
 if (btnTabStats) btnTabStats.addEventListener('click', () => setPage('stats'));
 document.querySelectorAll('[data-unit-cost]').forEach((btn) => {

@@ -411,7 +411,6 @@ body.login-mode {
 #front-page[hidden],
 #admin-page[hidden],
 #stats-page[hidden],
-#simple-page[hidden],
 #winrate-page[hidden],
 #methodology-page[hidden],
 #theory-reserve-page[hidden],
@@ -425,7 +424,7 @@ body.login-mode {
 
 /* 游客：仅保留后台管理入口 */
 body.guest-mode #btn-tab-front,
-body.guest-mode #btn-tab-simple,
+body.guest-mode #btn-tab-stats,
 body.guest-mode .admin-more {
   display: none !important;
 }
@@ -3751,7 +3750,7 @@ span.admin-outcome-btn {
     flex-shrink: 0;
   }
 
-  .panel:not(.admin-page):not(.stats-page):not(.simple-page):not(.winrate-page):not(.methodology-page):not(.theory-reserve-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
+  .panel:not(.admin-page):not(.stats-page):not(.winrate-page):not(.methodology-page):not(.theory-reserve-page):not(.playbook-page):not(.cases-page):not(.obs-page) {
     flex-shrink: 0;
   }
 
@@ -4746,7 +4745,6 @@ span.admin-outcome-btn {
 @media (max-width: 480px) {
   .stats-page,
   .winrate-page,
-  .simple-page,
   .methodology-page,
   .theory-reserve-page {
     flex: 1;
