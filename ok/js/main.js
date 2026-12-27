@@ -320,20 +320,22 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式做空档位：20% / -20%
- * 本金按 8 : 2 分配
+ * 追模式做空档位：50% / 20% / -20%
+ * 本金按三档均分
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 8 / 10 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 2 / 10 },
+  { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 3 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 3 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 3 },
 ];
 /**
- * 追模式做多档位：20% / -20%
- * 本金按 8 : 2 分配
+ * 追模式做多档位：50% / 20% / -20%
+ * 本金按三档均分
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 8 / 10 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 2 / 10 },
+  { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 3 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 3 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 3 },
 ];
 /** 旧追模式三档，仅用于已保存单据的展示 */
 const LEGACY_CHASE_TIER_DEFS = [
@@ -416,7 +418,7 @@ function getChaseTierOrderIndex(rate, sideOrRow = null) {
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（本金按 8:2 分配） */
+/** 追模式：做多 / 做空各自固定档位（本金按三档均分） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -429,7 +431,7 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义顺序（本金 8、2 从前到后） */
+/** 追模式展示：按定义顺序（50%、20%、-20%） */
 function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
@@ -521,7 +523,7 @@ const ASSIST_TITLE_SUFFIX = ' (顺势而为)';
 const TIER_ASSIST_TITLE_SUFFIX = ' (趋势辅助)';
 /** 前台名称默认值；新建单据写入该名称 */
 const DEFAULT_STRATEGY_NAME = 'btc';
-/** 手动回测专用单据：后台不展示时间与模式 */
+/** 手动回测专用单据：后台不展示时间、模式、盈亏按钮与开单评测 */
 const DEMO_STRATEGY_NAME = 'demo';
 /** 趋势辅助：与趋势立项同为 5 档，每档固定本金 */
 const TIER_ASSIST_RATES = [
@@ -1304,10 +1306,10 @@ const STRATEGY_VIEW_MODE_COUNTER = 'counter_trend';
 const ADMIN_COUNTER_TREND_MODE_ENABLED = false;
 const STRATEGY_VIEW_MODE_TIER_ASSIST = 'tier_assist';
 const STRATEGY_VIEW_MODE_PLAN = 'plan_order';
-/** 计划委托：数量按配置本金的 50% 计风险 */
-const PLAN_ORDER_CAPITAL_FACTOR = 0.5;
-/** 计划委托：止盈盈利按配置本金的 4.5 倍 */
-const PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE = 4.5;
+/** 计划委托：数量按配置本金的 100% 计风险 */
+const PLAN_ORDER_CAPITAL_FACTOR = 1;
+/** 计划委托：止盈按反开风险的 9R，价格不随仓位比例改动 */
+const PLAN_ORDER_TAKE_PROFIT_R = 9;
 
 function normalizeStrategyViewMode(value) {
   if (value === STRATEGY_VIEW_MODE_COUNTER) return STRATEGY_VIEW_MODE_COUNTER;
@@ -2220,12 +2222,12 @@ const AI_ANALYSIS_SECTIONS = [
       '开单环境暂不作为开单条件。',
       '信号：15分钟 MA7 / EMA21 / MA25 三线交叉同向。',
       '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多）。',
-      '两档挂单：20% / -20%，本金 8:2，按风险计算数量。',
-      '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；-20% 档继续挂到 12 小时。',
+      '三档挂单：50% / 20% / -20%，本金均分，按风险计算数量。',
+      '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；其余档位继续挂到 12 小时。',
       '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。不做反开。',
       '周期节点：单据有效期 12 小时（原 10 小时）。回测挂单有效期 10h→12h 几乎无差别（+34.2R → +33.7R）；但成交后提前到 10 小时平仓会降到 +30.8R，持有满 12 小时更好。',
       '开单过滤：空间（核心到止损）≥0.7%。',
-      '现行口径：两档 8:2，止盈 2.5R 或 12 小时，保留日线方向、空间、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
+      '现行口径：三档 50% / 20% / -20% 本金均分，止盈 2.5R 或 12 小时，保留日线方向、空间、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
     ],
   },
   {
@@ -4070,8 +4072,7 @@ function buildAdminPlanOrderDisplay(row) {
   const price = stop;
   const planStop = core;
   const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
-  const tpR = PLAN_ORDER_TAKE_PROFIT_CAPITAL_MULTIPLE / PLAN_ORDER_CAPITAL_FACTOR;
-  const tp = calcTakeProfit(price, planStop, tpR);
+  const tp = calcTakeProfit(price, planStop, PLAN_ORDER_TAKE_PROFIT_R);
   if (qtyRaw == null || !(qtyRaw > 0) || tp == null) return null;
   return {
     side,
@@ -6617,17 +6618,18 @@ function buildAdminListItemHtml(row) {
     '<div class="admin-item__table">',
     tableBodyHtml,
     renderAdminDescriptionHtml(
-      isTierAssistStrategy
-        ? stripTierAssistMetaDescription(row?.description)
-        : row?.description,
+      isDemo
+        ? stripOrderAdviceText(row?.description)
+        : (
+          isTierAssistStrategy
+            ? stripTierAssistMetaDescription(row?.description)
+            : row?.description
+        ),
     ),
     isTierAssistStrategy
       ? ''
-      : [
-        '<div class="admin-item__sub">',
-        `<span class="admin-item__time-range"${timeRange ? ' aria-label="时间范围"' : ' aria-hidden="true"'}>${timeRange || ''}</span>`,
-        '<div class="admin-item__sub-actions">',
-        (rawId && !isAdminSelectionMode)
+      : (() => {
+        const outcomeHtml = (rawId && !isAdminSelectionMode && !isDemo)
           ? (() => {
             const outcomeInfo = getOutcomeStatusInfo(row?.outcomeStatus);
             const outcomeStatus = normalizeOutcomeStatus(row?.outcomeStatus);
@@ -6650,13 +6652,21 @@ function buildAdminListItemHtml(row) {
               '</button>',
             ].join('');
           })()
-          : '',
-        canShowEdit
+          : '';
+        const editHtml = canShowEdit
           ? `<button type="button" class="admin-edit-btn" data-admin-edit data-id="${escapeHtml(editTargetId)}" aria-label="修改单据">修改</button>`
-          : '',
-        '</div>',
-        '</div>',
-      ].join(''),
+          : '';
+        if (!timeRange && !outcomeHtml && !editHtml) return '';
+        return [
+          '<div class="admin-item__sub">',
+          `<span class="admin-item__time-range"${timeRange ? ' aria-label="时间范围"' : ' aria-hidden="true"'}>${timeRange || ''}</span>`,
+          '<div class="admin-item__sub-actions">',
+          outcomeHtml,
+          editHtml,
+          '</div>',
+          '</div>',
+        ].join('');
+      })(),
     '</div>',
     '</article>',
   ].join('');
