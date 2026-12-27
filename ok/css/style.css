@@ -2847,7 +2847,8 @@ span.admin-outcome-btn {
 }
 
 .field-input--textarea {
-  min-height: 72px;
+  min-height: 0;
+  height: auto;
   resize: none;
   overflow: hidden;
   line-height: 1.4;
@@ -3013,37 +3014,6 @@ span.admin-outcome-btn {
 #front-page > .btn-save-strategy,
 #front-trend-panel > .btn-save-strategy {
   margin-top: 8px;
-  position: sticky;
-  bottom: 12px;
-  z-index: 4;
-}
-
-@media (min-width: 481px) {
-  body:has(#front-page:not([hidden])) .container {
-    max-height: calc(100dvh - 40px);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  body:has(#front-page:not([hidden])) .header {
-    flex-shrink: 0;
-  }
-
-  body:has(#front-page:not([hidden])) .panel[aria-label="参数输入"] {
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    padding-bottom: 14px;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  body:has(#front-page:not([hidden])) #front-page > .btn-save-strategy,
-  body:has(#front-page:not([hidden])) #front-trend-panel > .btn-save-strategy {
-    flex-shrink: 0;
-    position: static;
-    bottom: auto;
-  }
 }
 
 .strategy-card {
@@ -3785,15 +3755,6 @@ span.admin-outcome-btn {
     flex-shrink: 0;
   }
 
-  #front-page .panel[aria-label="参数输入"] {
-    flex: 1 1 auto;
-    flex-shrink: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding-bottom: 12px;
-    -webkit-overflow-scrolling: touch;
-  }
-
   .panel {
     padding: 8px 10px;
     margin-top: 5px;
@@ -3829,14 +3790,11 @@ span.admin-outcome-btn {
   #front-page > .btn-save-strategy,
   #front-trend-panel > .btn-save-strategy {
     flex-shrink: 0;
-    margin-top: auto;
+    margin-top: 6px;
     min-height: 42px;
     padding: 11px 14px;
     font-size: 14px;
     border-radius: 10px;
-    position: static;
-    bottom: auto;
-    z-index: 4;
   }
 
   #front-page {
@@ -3844,7 +3802,6 @@ span.admin-outcome-btn {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
   }
 
   #front-trend-panel {
@@ -4177,7 +4134,7 @@ span.admin-outcome-btn {
   }
 
   .field-input--textarea {
-    min-height: 64px;
+    min-height: 0;
   }
 
   .field-input:focus {
@@ -4786,15 +4743,6 @@ span.admin-outcome-btn {
   margin-top: 8px;
 }
 
-.methodology-section__sublist {
-  margin: 6px 0 0;
-  padding-left: 1.15em;
-}
-
-.methodology-section__sublist li + li {
-  margin-top: 4px;
-}
-
 @media (max-width: 480px) {
   .stats-page,
   .winrate-page,
@@ -4865,14 +4813,6 @@ span.admin-outcome-btn {
 
   .methodology-section__list li + li {
     margin-top: 6px;
-  }
-
-  .methodology-section__sublist {
-    margin-top: 4px;
-  }
-
-  .methodology-section__sublist li + li {
-    margin-top: 3px;
   }
 }
 

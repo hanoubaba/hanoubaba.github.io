@@ -521,6 +521,8 @@ const ASSIST_TITLE_SUFFIX = ' (顺势而为)';
 const TIER_ASSIST_TITLE_SUFFIX = ' (趋势辅助)';
 /** 前台名称默认值；新建单据写入该名称 */
 const DEFAULT_STRATEGY_NAME = 'btc';
+/** 手动回测专用单据：后台不展示时间与模式 */
+const DEMO_STRATEGY_NAME = 'demo';
 /** 趋势辅助：与趋势立项同为 5 档，每档固定本金 */
 const TIER_ASSIST_RATES = [
   { rate: 0.5, label: '50%（手动）', costShare: 1 / 2 },
@@ -1489,7 +1491,7 @@ function getStrategyNameKey(name) {
 }
 
 function isDemoStrategyName(name) {
-  return getStrategyNameKey(name) === 'demo';
+  return getStrategyNameKey(name) === DEMO_STRATEGY_NAME;
 }
 
 function isDemoStrategy(row) {
@@ -3376,7 +3378,6 @@ function getStartSlotValueFromRow(row) {
 const ORDER_ADVICE_RULES = {
   minSpacePct: 0.7,
   lossStreakPause: 3,
-  maxHoldHours: 12,
 };
 const ORDER_ADVICE_HISTORY_TTL_MS = 60 * 1000;
 const ORDER_ADVICE_TAG_RE = /^【(合格|注意|不合格|确认|必须)】/;
@@ -3562,7 +3563,6 @@ function buildOrderAdviceText({ open, stop, history, startAt = new Date(), exclu
   return [
     `开单评测：${conclusion}`,
     ...items.map((item) => `${tags[item.level]}${item.text}`),
-    `【确认】成交后最长持有 ${R.maxHoldHours} 小时，到点无论盈亏都平仓`,
   ].join('\n');
 }
 
@@ -3587,9 +3587,9 @@ function stripOrderAdviceText(text) {
 function syncRemarkInputHeight() {
   const remarkEl = document.getElementById('remark-input');
   if (!remarkEl) return;
-  remarkEl.style.height = '0px';
-  const minHeight = Number.parseFloat(getComputedStyle(remarkEl).minHeight) || 0;
-  remarkEl.style.height = `${Math.max(remarkEl.scrollHeight, minHeight)}px`;
+  remarkEl.style.height = 'auto';
+  const nextHeight = remarkEl.scrollHeight;
+  if (nextHeight > 0) remarkEl.style.height = `${nextHeight}px`;
 }
 
 function setRemarkAdviceText(adviceText) {
@@ -3613,10 +3613,6 @@ function getTrendStartAtForAdvice() {
 
 /** 返回 { limits: 不满足的开单限制文案[] }；被更新的请求覆盖时返回 null */
 async function refreshOrderAdvice(open, stop, { force = false } = {}) {
-  if (isDemoStrategyName(getSubmitStrategyName())) {
-    clearOrderAdvice();
-    return { lossStreak: 0 };
-  }
   const requestId = ++orderAdviceRequestId;
   const excludeId = String(editingStrategyId ?? '');
   const startAt = getTrendStartAtForAdvice();
@@ -3668,6 +3664,16 @@ function getSubmitStrategyName() {
   return DEFAULT_STRATEGY_NAME;
 }
 
+function isDefaultStrategyName(name) {
+  return formatStrategyCardTitle(name) === DEFAULT_STRATEGY_NAME;
+}
+
+function getAdminVisibleStrategyName(name) {
+  const raw = String(name ?? '').trim();
+  if (!raw || isDefaultStrategyName(raw)) return '';
+  return formatStrategyCardTitle(raw);
+}
+
 function populateTrendFormFromRow(row) {
   const nameEl = document.getElementById('name-input');
   const openEl = document.getElementById('open-price-input');
@@ -3676,10 +3682,7 @@ function populateTrendFormFromRow(row) {
   if (nameEl) nameEl.value = String(row?.strategyName ?? '').trim() || DEFAULT_STRATEGY_NAME;
   if (openEl) openEl.value = String(row?.inputPrice ?? '').trim();
   if (stopEl) stopEl.value = String(row?.inputStopLoss ?? '').trim();
-  if (remarkEl) {
-    const description = String(row?.description ?? '').trim();
-    remarkEl.value = isDemoStrategy(row) ? stripOrderAdviceText(description) : description;
-  }
+  if (remarkEl) remarkEl.value = String(row?.description ?? '').trim();
   syncRemarkInputHeight();
   setFrontTimeframeMode(row?.timeframe || getConfiguredDefaultTimeframe(), { refresh: false, scope: 'trend', allowHistorical: true });
   const startSlot = getStartSlotValueFromRow(row);
@@ -3829,7 +3832,7 @@ function splitOrderAdviceBlock(description) {
       return;
     }
     if (inAdvice && ORDER_ADVICE_TAG_RE.test(trimmed)) {
-      advice.push(line);
+      if (!trimmed.startsWith('【确认】')) advice.push(line);
       return;
     }
     inAdvice = false;
@@ -3838,9 +3841,8 @@ function splitOrderAdviceBlock(description) {
   return { advice: advice.join('\n').trim(), rest: rest.join('\n').trim() };
 }
 
-function renderAdminDescriptionHtml(description, { hideAdvice = false } = {}) {
-  const raw = String(description ?? '').trim();
-  const text = hideAdvice ? stripOrderAdviceText(raw) : raw;
+function renderAdminDescriptionHtml(description) {
+  const text = String(description ?? '').trim();
   if (!text) return '';
   const { advice, rest } = splitOrderAdviceBlock(text);
   if (!advice) {
@@ -5154,9 +5156,9 @@ if (nameInput) {
 const remarkInput = document.getElementById('remark-input');
 if (remarkInput) {
   remarkInput.addEventListener('input', syncRemarkInputHeight);
+  window.addEventListener('resize', syncRemarkInputHeight);
   syncRemarkInputHeight();
 }
-window.addEventListener('resize', syncRemarkInputHeight);
 
 function resetFrontPage() {
   closeMobileTimePicker();
@@ -6391,6 +6393,7 @@ function buildAdminListItemHtml(row) {
   const id = escapeHtml(rawId);
   const sideRaw = String(row?.positionSide ?? '').trim();
   const nameRaw = String(row?.strategyName ?? '').trim();
+  const visibleName = getAdminVisibleStrategyName(nameRaw);
   const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
   const planOrder = showPlanOrder ? buildAdminPlanOrderDisplay(row) : null;
   const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
@@ -6404,8 +6407,9 @@ function buildAdminListItemHtml(row) {
   const isAssistStrategy = strategyType.type === 'assist';
   const isTierAssistStrategy = strategyType.type === 'tier_assist';
   const isAssistLikeStrategy = isAssistStrategy;
+  const isDemo = isDemoStrategy(row);
   const hasTimeRange = Boolean(getStrategyStartAt(row) && getStrategyEndAt(row));
-  const showTimeMeta = strategyType.type === 'trend' && hasTimeRange;
+  const showTimeMeta = !isDemo && strategyType.type === 'trend' && hasTimeRange;
   const priceDecimalPlaces = getAdminPriceDecimalPlacesFromRow(row);
   let concessions;
   let stopLabel;
@@ -6582,12 +6586,12 @@ function buildAdminListItemHtml(row) {
       '</div>',
     ].join('')
     : '';
-  const currentModeTagHtml = getAdminCurrentModeTagHtml(row);
-  const timeframeTagHtml = strategyType.type === 'trend'
+  const currentModeTagHtml = isDemo ? '' : getAdminCurrentModeTagHtml(row);
+  const timeframeTagHtml = !isDemo && strategyType.type === 'trend'
     ? getTimeframeTagHtml(row?.timeframe)
     : '';
-  const titleHtml = nameRaw
-    ? `<span class="admin-item__title">${escapeHtml(formatStrategyCardTitle(nameRaw))}</span>`
+  const titleHtml = visibleName
+    ? `<span class="admin-item__title">${escapeHtml(visibleName)}</span>`
     : '';
   const titleGroupHtml = [
     '<div class="admin-item__title-wrap">',
@@ -6602,7 +6606,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${nameRaw ? ` data-strategy-name="${escapeHtml(formatStrategyCardTitle(nameRaw))}"` : ''}>`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${visibleName ? ` data-strategy-name="${escapeHtml(visibleName)}"` : ''}>`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -6616,7 +6620,6 @@ function buildAdminListItemHtml(row) {
       isTierAssistStrategy
         ? stripTierAssistMetaDescription(row?.description)
         : row?.description,
-      { hideAdvice: isDemoStrategy(row) },
     ),
     isTierAssistStrategy
       ? ''
@@ -6624,7 +6627,7 @@ function buildAdminListItemHtml(row) {
         '<div class="admin-item__sub">',
         `<span class="admin-item__time-range"${timeRange ? ' aria-label="时间范围"' : ' aria-hidden="true"'}>${timeRange || ''}</span>`,
         '<div class="admin-item__sub-actions">',
-        (rawId && !isAdminSelectionMode && !isDemoStrategy(row))
+        (rawId && !isAdminSelectionMode)
           ? (() => {
             const outcomeInfo = getOutcomeStatusInfo(row?.outcomeStatus);
             const outcomeStatus = normalizeOutcomeStatus(row?.outcomeStatus);
@@ -8126,12 +8129,12 @@ function setPage(mode, options = {}) {
       frontMode = normalizeFrontMode(requestedFrontMode);
     }
     setFrontMode(frontMode, { force: options.forceFrontMode === true });
-    syncRemarkInputHeight();
     if (preserveFrontForm) {
       updateSaveButtonLabels();
       updateHeaderClearButton();
     }
     syncFrontTimeframeSwitch('trend');
+    syncRemarkInputHeight();
   }
 
   syncAdminCountdownTimer();
@@ -8215,13 +8218,11 @@ async function copyStrategyOutput() {
     const adviceOpen = Number(currentStrategyRecord.inputPrice);
     const adviceStop = Number(currentStrategyRecord.inputStopLoss);
     const isEditing = Boolean(editingStrategyId);
-    if (adviceOpen > 0 && adviceStop > 0 && !isDemoStrategyName(name)) {
+    if (adviceOpen > 0 && adviceStop > 0) {
       const advice = await refreshOrderAdvice(adviceOpen, adviceStop, { force: true });
       if (advice?.lossStreak >= ORDER_ADVICE_RULES.lossStreakPause) {
         logSave('info', '连续亏损达到提示阈值', { lossStreak: advice.lossStreak });
       }
-    } else if (isDemoStrategyName(name)) {
-      clearOrderAdvice();
     }
     const record = enrichStrategyRecordForSubmit({
       ...currentStrategyRecord,
