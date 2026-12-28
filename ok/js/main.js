@@ -320,30 +320,39 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式做空档位：50% / 20% / -20%
- * 本金按三档均分
+ * 追模式做空档位：20% / -20% / -50%
+ * 本金按 1/2、1/4、1/8 逐级递减
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 3 },
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 3 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 3 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
 /**
- * 追模式做多档位：50% / 20% / -20%
- * 本金按三档均分
+ * 追模式做多档位：20% / -20% / -50%
+ * 本金按 1/2、1/4、1/8 逐级递减
  */
 const CHASE_LONG_TIER_DEFS = [
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
+];
+/** 上一版追模式三档 50% / 20% / -20% 均分，仅用于已保存单据的展示 */
+const PREVIOUS_CHASE_TIER_DEFS = [
   { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 3 },
   { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 3 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 3 },
 ];
-/** 旧追模式三档，仅用于已保存单据的展示 */
+const PREVIOUS_CHASE_TIER_RATES = [-0.2, 0.2, 0.5];
+/** 更早的追模式三档 6:3:1。价位与现行相同，展示时按单据时间区分 */
 const LEGACY_CHASE_TIER_DEFS = [
   { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 const LEGACY_CHASE_TIER_RATES = [-0.5, -0.2, 0.2];
+/** 现行 20% / -20% / -50%、比例 1/2 1/4 1/8 的启用时刻 */
+const CHASE_TIER_RATIO_SWITCH_AT = Date.parse('2026-12-28T15:39:00+08:00');
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
 const CHASE_SHORT_TAKE_PROFIT_LARGE_R = 2.5;
@@ -399,9 +408,11 @@ function getChaseTakeProfitR(sideOrRow = 'short') {
 }
 
 function getChaseTierCapitalFactorByRate(rate, sideOrRow = null, legacy = false) {
-  const defs = legacy
-    ? LEGACY_CHASE_TIER_DEFS
-    : withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow));
+  const defs = legacy === 'previous'
+    ? PREVIOUS_CHASE_TIER_DEFS
+    : (legacy
+      ? LEGACY_CHASE_TIER_DEFS
+      : withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)));
   const matched = defs.find((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
   const factor = Number(matched?.capitalFactor);
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
@@ -411,14 +422,39 @@ function isLegacyChaseConcessionSet(concessions) {
   return ratesMatch(getSortedDisplayRates(concessions), LEGACY_CHASE_TIER_RATES);
 }
 
+function isPreviousChaseConcessionSet(concessions) {
+  return ratesMatch(getSortedDisplayRates(concessions), PREVIOUS_CHASE_TIER_RATES);
+}
+
+/** 现行三档与旧 6:3:1 价位相同，按开单时间区分比例 */
+function isLegacyChaseRatioRow(row) {
+  const raw = row?.dbCreatedAt ?? row?.created_at ?? row?.createdAt;
+  const ts = Date.parse(raw);
+  return Number.isFinite(ts) && ts < CHASE_TIER_RATIO_SWITCH_AT;
+}
+
+function getChaseDisplayTierDefs(sideOrRow = null) {
+  if (sideOrRow && typeof sideOrRow === 'object') {
+    const saved = buildAdminConcessionsForRow(sideOrRow);
+    if (
+      isLegacyChaseConcessionSet(saved)
+      && isLegacyChaseRatioRow(sideOrRow)
+      && !isPreviousChaseConcessionSet(saved)
+    ) {
+      return LEGACY_CHASE_TIER_DEFS;
+    }
+  }
+  return getChaseTierDefsBySide(sideOrRow);
+}
+
 /** 档位在做多/做空定义中的序号；用于保持 1/2 → 1/4 → 1/8 → 1/16 顺序 */
 function getChaseTierOrderIndex(rate, sideOrRow = null) {
-  const defs = getChaseTierDefsBySide(sideOrRow);
+  const defs = getChaseDisplayTierDefs(sideOrRow);
   const idx = defs.findIndex((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（本金按三档均分） */
+/** 追模式：做多 / 做空各自固定档位（本金 1/2、1/4、1/8） */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -431,7 +467,7 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义顺序（50%、20%、-20%） */
+/** 追模式展示：按定义顺序（20%、-20%、-50%） */
 function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
@@ -999,6 +1035,7 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
   chaseCapitalFactors = false,
   chaseSideOrRow = null,
   chaseLegacy = false,
+  chasePrevious = false,
 } = {}) {
   if (!hasConcessions(concessions)) return [];
   const stop = toNumber(stopLoss);
@@ -1008,7 +1045,7 @@ function applyAdminFixedTierQuantities(concessions, stopLoss, {
     const price = toNumber(item.price);
     if (price == null || price === stop) return null;
     const cost = chaseCapitalFactors
-      ? tierCost * getChaseTierCapitalFactorByRate(item.rate, chaseSideOrRow, chaseLegacy)
+      ? tierCost * getChaseTierCapitalFactorByRate(item.rate, chaseSideOrRow, chasePrevious ? 'previous' : chaseLegacy)
       : tierCost;
     const qty = calcQuantityByRisk(cost, price, stop);
     return qty != null && qty > 0 ? qty : null;
@@ -1257,7 +1294,11 @@ function buildAdminDisplayConcessions(row) {
     chaseSideOrRow: row,
   };
   if (isCurrentTrendConcessionSet(savedConcessions, row?.timeframe, row)) {
-    return applyAdminFixedTierQuantities(savedConcessions, stopLoss, options);
+    const useLegacyRatio = isChaseStrategyRow(row) && isLegacyChaseRatioRow(row);
+    return applyAdminFixedTierQuantities(savedConcessions, stopLoss, {
+      ...options,
+      chaseLegacy: useLegacyRatio,
+    });
   }
   if (isChaseStrategyRow(row) && isLegacyChaseConcessionSet(savedConcessions)) {
     return applyAdminFixedTierQuantities(savedConcessions, stopLoss, { ...options, chaseLegacy: true });
@@ -1892,6 +1933,111 @@ const METHODOLOGY_SECTIONS = [
     ],
   },
   {
+    title: '理论储备',
+    items: [
+      '所有问题都可以被解决。',
+      '预测行情是赌博，执行计划是交易。（观测和分析都没有意义，只有执行才有意义）',
+      '踏空莫强行，永远不缺下一个机会。',
+      '放弃是一种艺术，妥协是弱者思维。',
+      '严格模式：标准信号，一次性策略，不反向开单，止盈结束，过程不操作，不赚零花钱。',
+      '失败就减仓重来。',
+      '防御性做单：一次性策略、开单带止盈、不反向开单、时间限制、已结束加拐点保守离场',
+      '孤独是最大的心病。',
+      '机会是等出来的。最好的机会形态是震荡+假信号确认，其他都是小打小闹',
+      '轻仓试探，二次确认再重仓出击',
+      '分析因素：形态，时间，空间，止盈(阻力位/支撑位），止损。',
+      '形态第一，空间第二，时间参考(形态要严，时间可以宽），止盈支撑。',
+      '震荡(＜1）＋假信号确认＝趋势99%确定（双倍开单）',
+      '震荡(＜1）＋止损 = 下一次',
+      '指标：ma7/25 ema21。',
+      '信号：三线齐飞',
+      '趋势的反向不一定是反向的趋势，关键在于形态和支撑。',
+      '纪律性第一，降低标准会放大风险。焦虑和冲动是最大的敌人。',
+      '一次性策略，止盈提醒(市价0.01）。实现的后续不可预测。',
+      '止损固定，止盈两种情况，空间止盈2.5R（止盈大）/时间止盈12h。',
+      '平常心，期待值不要太高。对自己宽容点，赢的执念是心魔。',
+      '98%的等待时间和2%的有效决策，这是正确的节奏。',
+      '交易要降低频率，减少观测。持仓不观测，观测会塌陷。',
+      '长期主义，按月结算。单次的盈亏不代表最终的结果。',
+      '风控第一，仓位管理是生存的根本。',
+      '用最末尾的交叉口作为核心点位。',
+      '前因后果，主浪余波。',
+      '资本的原始积累，后期会越来越容易。',
+      '起点是三线齐飞形态，重点是止盈大。',
+      '碰到标准信号按计划仓位执行，不加大仓位（回测优势偏薄）；失败反开回测亏损，暂不采用。',
+      '奇思妙想不可靠，所有的非严格策略都是无用功。',
+      '要有两天开一单的心理准备。',
+      '酝酿久了，必出大行情。只做趋势大单，不做偷鸡小单。',
+      '必出结果：止盈，止损，交叉。',
+      '严格模式＋止损反开：回测未验证（失败反开全年 -12.9R），暂不采用。严格模式加开单限制后胜率约56%，靠盈亏比盈利。',
+      '操作建议：以日线方向为准，不要求4h一致；起点到止损空间 ≥0.7%；连续亏损3单时重新分析调整交易系统。',
+      '空间是盈利的关键：空间 <0.7% 的信号扣掉手续费没有优势，宁可不开。',
+    ],
+  },
+  {
+    title: '执行手册：规则',
+    items: [
+      '顺势而为',
+      '三线齐飞',
+      '形态＞时间＞空间',
+      '只做常规，看以太做其他',
+      '到时间操作(撤挂单，止盈，形态坚持)',
+      '普适性',
+      '在限定的时间空间形态下速战速决，延续不可控。',
+      '前期次顶峰，后期少操作',
+      '热度榜和星球需要关注，保持最佳节奏',
+      '开始挂单，到点撤单，不需要手动操作',
+      '实际最佳仓位是10%，超过10%就是贪婪，低于10%就是恐惧',
+      '长期主义，渐进增长。螺旋上升已证明不可用',
+      '每次1-2个单，太多控制不了。',
+      '不回撤就是最快的前进',
+      '不要拘泥于自选币种，同时期的选择形态最佳的、交易量最大的',
+      '最佳介入机会是第3至第5',
+      '本金渐进增强，3连升级',
+      '一次性策略，已完成的不再关注（放弃的艺术：已成交的挂单、趋势力实现止盈的不再关注）',
+      '主要关注ETH,每天大概3次机会，保持良好的节奏。8/16/24点附近，前后2小时',
+      '最重要的是根据操作准则，该坚持的坚持，该放弃的放弃,该原地止损的就原地止损。短线只需要1个15分钟线就能改变一切',
+      '等价交易胜率最大，不贪图额外收益',
+      '把握节奏，放大止损，最小收益，严格操作。',
+      '解决输多赢少问题：档位二合一，视情况转换。两极划线辅助观测。',
+    ],
+  },
+  {
+    title: '执行手册：信念',
+    items: [
+      '没输就能赢，没有触发止损就还有机会（哪怕就差1%也没有关系）',
+      '最小收益绝对行',
+      '接受有效止损，不接受无效放弃',
+      '落子无悔不回收，堵上一切才能取胜',
+      '98%的手动干预都是错的，自动成交是对的',
+      '扛不住过程的曲折就改为绝不回收，绝不二次进场',
+      '绝不改变，绝不手动止损。唯一需要操作的是手动撤单。',
+      '目前的方案综合来说已经是最好的了，基本没有可以改进的地方了。不需要再优化了，只需要贯彻执行。',
+      '手动操作缺乏信念，破坏了计划的完整性',
+      '每个月赚的钱够用了，多想想自己想要什么。合约不需要太多时间，step是5小时左右，保持节奏',
+    ],
+  },
+  {
+    title: '执行手册：分仓',
+    items: [
+      '趋势力大：20%',
+      '趋势力小：-20%',
+      '趋势力中：00%',
+    ],
+  },
+  {
+    title: '执行手册：特点',
+    items: [
+      '机会很多',
+      '时间很快',
+      '空间很小',
+      '胜率过半',
+      '第一时间、一次性策略、必然结果（回测胜率约56%，靠止盈大的盈亏比盈利）',
+      '分析无用，本质上是高概率重复性操作。',
+      '难度越大，后期盈利越大。难度越小，前期越要止盈',
+    ],
+  },
+  {
     title: '核心',
     items: [
       '右侧交易，趋势立项。风控第一，收益第二，策略唯一。',
@@ -2213,6 +2359,31 @@ const METHODOLOGY_SECTIONS = [
       '1d：方向指导，是开单前提（EMA21与MA25方向一致）',
     ],
   },
+  {
+    title: '实操中已验证策略可行性',
+    items: [
+      '1、右侧交易。\n右侧跟随，右侧延续，反向需要强证明（延续此前的方向，直到新的方向确认再改）。\n看日线做15分钟，4小时和1小时不具备参考价值。\n只验证了一种形态，其他的比如止盈反开未得到有效验证。',
+      '2、仓位比例10%-5%。\n阶段性目标明确又保证了生存性。',
+      '3、分仓三挡递减。\n余量就是心理优势，到时间止盈不亏，还可以分仓兼容恶意止损。',
+      '4、空间止盈，时间兜底。\n综合看效果更好，需要强遵循。',
+      '5、开单间隔10小时以上，10小时以内的算同一信号延续，止盈按后者保守止盈。',
+      '6、只有很小比例情况是挂不上单，不值得为了兼容而调整档位。',
+      '7、行情信号总是在人最不清醒的时候出现，所以无法临时决策，只能安计划执行。',
+      '8、信号不好别开。\n一般都是诱惑的陷阱，炮灰进场以后，后续很快会出现真信号。',
+      '9、其他未验证的策略很有诱惑性，但是未经验证，长期看综合结果一定不如空仓观望。\n要忍得住寂寞，场外做些有意义的事。',
+      '10、信念来源于已验证过的可行性。',
+    ],
+  },
+  {
+    title: '理论胜率90%，实际执行特殊情况',
+    items: [
+      '1、短线恶意插针，中线形态不变。\n这时候需要半仓扛单或者短线先退出观测。',
+      '2、形态很好突然变方向。\n消息面短期影响，止损反开空间更大。',
+      '3、观测不准，信号不佳，时间间隔或者空间止损找的不对。这种算无效开单。',
+      '4、空间未到目标止盈。时间结束需要尽快离场，否则风险特别大。可能是开口测量不准造成的，保住大头就好。',
+      '5、不给回撤，挂不上单。没办法只能错过。',
+    ],
+  },
 ];
 
 /** AI 分析：基于 OKX BTC-USDT 历史 K 线的回测结论，供后续分析参考 */
@@ -2231,15 +2402,16 @@ const AI_ANALYSIS_SECTIONS = [
     items: [
       '入场周期：15分钟。日线定方向（EMA21 与 MA25 交叉），不管4小时方向。',
       '日线方向：EMA21 与 MA25 和开单方向一致。开单时自动评测，只提醒不拦截。',
+      '时间间隔：与其他单据开始时间间隔 ≥10 小时。开单时自动评测，只提醒不拦截。',
       '开单环境暂不作为开单条件。',
       '信号：15分钟 MA7 / EMA21 / MA25 三线交叉同向。',
       '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多）。',
-      '三档挂单：50% / 20% / -20%，本金均分，按风险计算数量。',
+      '三档挂单：20% / -20% / -50%，本金按 1/2、1/4、1/8 逐级递减，按风险计算数量。',
       '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；其余档位继续挂到 12 小时。',
       '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。不做反开。',
       '周期节点：单据有效期 12 小时（原 10 小时）。回测挂单有效期 10h→12h 几乎无差别（+34.2R → +33.7R）；但成交后提前到 10 小时平仓会降到 +30.8R，持有满 12 小时更好。',
       '开单过滤：空间（核心到止损）≥0.7%。',
-      '现行口径：三档 50% / 20% / -20% 本金均分，止盈 2.5R 或 12 小时，保留日线方向、空间、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
+      '现行口径：三档 20% / -20% / -50%，本金 1/2、1/4、1/8，止盈 2.5R 或 12 小时，保留日线方向、空间、10 小时开单间隔、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
     ],
   },
   {
@@ -2304,117 +2476,6 @@ const AI_ANALYSIS_SECTIONS = [
       '回测未模拟插针、滑点和手动挑形态，实盘建议小仓位验证，每月用「本月单据」统计对照。',
       '回测脚本：~/ok-data/tiers.py（三档挂单）、filters.py / combo.py / robust.py（过滤维度）、mtf.py（多周期）、mtf4h.py（4h 入场）、classic.py（经典策略对比）。',
       '开单限制只读取 BTC-USDT-SWAP 行情，开其他品种时自动校验结果不适用，需手动判断。',
-    ],
-  },
-];
-
-const THEORY_RESERVE_SECTIONS = [
-  {
-    title: '理论储备',
-    items: [
-      '所有问题都可以被解决。',
-      '预测行情是赌博，执行计划是交易。（观测和分析都没有意义，只有执行才有意义）',
-      '踏空莫强行，永远不缺下一个机会。',
-      '放弃是一种艺术，妥协是弱者思维。',
-      '严格模式：标准信号，一次性策略，不反向开单，止盈结束，过程不操作，不赚零花钱。',
-      '失败就减仓重来。',
-      '防御性做单：一次性策略、开单带止盈、不反向开单、时间限制、已结束加拐点保守离场',
-      '孤独是最大的心病。',
-      '机会是等出来的。最好的机会形态是震荡+假信号确认，其他都是小打小闹',
-      '轻仓试探，二次确认再重仓出击',
-      '分析因素：形态，时间，空间，止盈(阻力位/支撑位），止损。',
-      '形态第一，空间第二，时间参考(形态要严，时间可以宽），止盈支撑。',
-      '震荡(＜1）＋假信号确认＝趋势99%确定（双倍开单）',
-      '震荡(＜1）＋止损 = 下一次',
-      '指标：ma7/25 ema21。',
-      '信号：三线齐飞',
-      '趋势的反向不一定是反向的趋势，关键在于形态和支撑。',
-      '纪律性第一，降低标准会放大风险。焦虑和冲动是最大的敌人。',
-      '一次性策略，止盈提醒(市价0.01）。实现的后续不可预测。',
-      '止损固定，止盈两种情况，空间止盈2.5R（止盈大）/时间止盈12h。',
-      '平常心，期待值不要太高。对自己宽容点，赢的执念是心魔。',
-      '98%的等待时间和2%的有效决策，这是正确的节奏。',
-      '交易要降低频率，减少观测。持仓不观测，观测会塌陷。',
-      '长期主义，按月结算。单次的盈亏不代表最终的结果。',
-      '风控第一，仓位管理是生存的根本。',
-      '用最末尾的交叉口作为核心点位。',
-      '前因后果，主浪余波。',
-      '资本的原始积累，后期会越来越容易。',
-      '起点是三线齐飞形态，重点是止盈大。',
-      '碰到标准信号按计划仓位执行，不加大仓位（回测优势偏薄）；失败反开回测亏损，暂不采用。',
-      '奇思妙想不可靠，所有的非严格策略都是无用功。',
-      '要有两天开一单的心理准备。',
-      '酝酿久了，必出大行情。只做趋势大单，不做偷鸡小单。',
-      '必出结果：止盈，止损，交叉。',
-      '严格模式＋止损反开：回测未验证（失败反开全年 -12.9R），暂不采用。严格模式加开单限制后胜率约56%，靠盈亏比盈利。',
-      '操作建议：以日线方向为准，不要求4h一致；起点到止损空间 ≥0.7%；连续亏损3单时重新分析调整交易系统。',
-      '空间是盈利的关键：空间 <0.7% 的信号扣掉手续费没有优势，宁可不开。',
-    ],
-  },
-];
-
-const PLAYBOOK_SECTIONS = [
-  {
-    title: '规则',
-    items: [
-      '顺势而为',
-      '三线齐飞',
-      '形态＞时间＞空间',
-      '只做常规，看以太做其他',
-      '到时间操作(撤挂单，止盈，形态坚持)',
-      '普适性',
-      '在限定的时间空间形态下速战速决，延续不可控。',
-      '前期次顶峰，后期少操作',
-      '热度榜和星球需要关注，保持最佳节奏',
-      '开始挂单，到点撤单，不需要手动操作',
-      '实际最佳仓位是10%，超过10%就是贪婪，低于10%就是恐惧',
-      '长期主义，渐进增长。螺旋上升已证明不可用',
-      '每次1-2个单，太多控制不了。',
-      '不回撤就是最快的前进',
-      '不要拘泥于自选币种，同时期的选择形态最佳的、交易量最大的',
-      '最佳介入机会是第3至第5',
-      '本金渐进增强，3连升级',
-      '一次性策略，已完成的不再关注（放弃的艺术：已成交的挂单、趋势力实现止盈的不再关注）',
-      '主要关注ETH,每天大概3次机会，保持良好的节奏。8/16/24点附近，前后2小时',
-      '最重要的是根据操作准则，该坚持的坚持，该放弃的放弃,该原地止损的就原地止损。短线只需要1个15分钟线就能改变一切',
-      '等价交易胜率最大，不贪图额外收益',
-      '把握节奏，放大止损，最小收益，严格操作。',
-      '解决输多赢少问题：档位二合一，视情况转换。两极划线辅助观测。'
-    ],
-  },
-  {
-    title: '信念',
-    items: [
-      '没输就能赢，没有触发止损就还有机会（哪怕就差1%也没有关系）',
-      '最小收益绝对行',
-      '接受有效止损，不接受无效放弃',
-      '落子无悔不回收，堵上一切才能取胜',
-      '98%的手动干预都是错的，自动成交是对的',
-      '扛不住过程的曲折就改为绝不回收，绝不二次进场',
-      '绝不改变，绝不手动止损。唯一需要操作的是手动撤单。',
-      '目前的方案综合来说已经是最好的了，基本没有可以改进的地方了。不需要再优化了，只需要贯彻执行。',
-      '手动操作缺乏信念，破坏了计划的完整性',
-      '每个月赚的钱够用了，多想想自己想要什么。合约不需要太多时间，step是5小时左右，保持节奏'
-    ],
-  },
-  {
-    title: '分仓',
-    items: [
-      '趋势力大：20%',
-      '趋势力小：-20%',
-      '趋势力中：00%',
-    ],
-  },
-  {
-    title: '特点',
-    items: [
-      '机会很多',
-      '时间很快',
-      '空间很小',
-      '胜率过半',
-      '第一时间、一次性策略、必然结果（回测胜率约56%，靠止盈大的盈亏比盈利）',
-      '分析无用，本质上是高概率重复性操作。',
-      '难度越大，后期盈利越大。难度越小，前期越要止盈',
     ],
   },
 ];
@@ -2623,8 +2684,6 @@ function showLoginPage(message = '') {
   if (errorEl) errorEl.textContent = message;
   isAuthReady = false;
   clearMethodologyPage();
-  clearPlaybookPage();
-  clearTheoryReservePage();
   clearAiAnalysisPage();
   requestAnimationFrame(() => accountEl?.focus());
 }
@@ -3245,16 +3304,6 @@ function clearMethodologyPage() {
   if (container) container.innerHTML = '';
 }
 
-function clearPlaybookPage() {
-  const container = document.querySelector('#playbook-page .playbook-content');
-  if (container) container.innerHTML = '';
-}
-
-function clearTheoryReservePage() {
-  const container = document.querySelector('#theory-reserve-page .theory-reserve-content');
-  if (container) container.innerHTML = '';
-}
-
 function renderMethodologyBalanceBannerHtml() {
   return [
     '<aside class="methodology-balance" aria-label="生命周期理论">',
@@ -3300,13 +3349,6 @@ function renderMethodologyPage() {
   container.innerHTML = `${renderMethodologyBalanceBannerHtml()}${renderMethodologySectionsHtml(METHODOLOGY_SECTIONS)}`;
 }
 
-function renderPlaybookPage() {
-  if (!isAuthReady) return;
-  const container = document.querySelector('#playbook-page .playbook-content');
-  if (!container) return;
-  container.innerHTML = renderMethodologySectionsHtml(PLAYBOOK_SECTIONS);
-}
-
 function clearAiAnalysisPage() {
   const container = document.querySelector('#ai-analysis-page .ai-analysis-content');
   if (container) container.innerHTML = '';
@@ -3317,13 +3359,6 @@ function renderAiAnalysisPage() {
   const container = document.querySelector('#ai-analysis-page .ai-analysis-content');
   if (!container) return;
   container.innerHTML = renderMethodologySectionsHtml(AI_ANALYSIS_SECTIONS);
-}
-
-function renderTheoryReservePage() {
-  if (!isAuthReady) return;
-  const container = document.querySelector('#theory-reserve-page .theory-reserve-content');
-  if (!container) return;
-  container.innerHTML = renderMethodologySectionsHtml(THEORY_RESERVE_SECTIONS);
 }
 
 let currentStrategyCopyText = '';
@@ -3386,12 +3421,14 @@ function getStartSlotValueFromRow(row) {
 
 /**
  * 开单建议：来自 2025+2026 BTC-USDT 15m 两档挂单回测（日线方向 + 15m 三线交叉顺势，持有 ≤12h）。
- * 开单过滤：日线方向 + 空间 ≥0.7%。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统；
+ * 开单过滤：日线方向 + 空间 ≥0.7% + 与其他单据开始时间间隔 ≥10 小时。
+ * 开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统；
  * 空间 <0.7% 的信号无优势，门槛再提高单数太少；要求 4h 同向反而收益更低。
  */
 const ORDER_ADVICE_RULES = {
   minSpacePct: 0.7,
   lossStreakPause: 3,
+  minIntervalHours: 10,
 };
 const ORDER_ADVICE_HISTORY_TTL_MS = 60 * 1000;
 const ORDER_ADVICE_TAG_RE = /^【(合格|注意|不合格|确认|必须)】/;
@@ -3536,6 +3573,19 @@ function buildOrderGateItems({ open, stop, market }) {
     : { level: 2, text: `日线方向：EMA21 ${fmt(market.ema21)} 在 MA25 ${fmt(market.ma25)} ${side > 0 ? '下方' : '上方'}，与${sideLabel}相反` }];
 }
 
+/** 与其他单据开始时间的最近间隔；没有可比较单据时返回 null */
+function findNearestStartIntervalHours(history, startAt, excludeId = '') {
+  if (!history || !startAt) return null;
+  let nearestMs = null;
+  history.forEach((row) => {
+    if (!row || row.id === excludeId || !(row.startAt instanceof Date)) return;
+    const diff = Math.abs(row.startAt.getTime() - startAt.getTime());
+    if (!Number.isFinite(diff)) return;
+    if (nearestMs == null || diff < nearestMs) nearestMs = diff;
+  });
+  return nearestMs == null ? null : nearestMs / 3600000;
+}
+
 function countLossStreak(history, startAt, excludeId = '') {
   if (!history) return 0;
   const prior = history
@@ -3549,7 +3599,7 @@ function countLossStreak(history, startAt, excludeId = '') {
 
 /**
  * startAt：本单开始时间；history 为 null 表示历史获取失败，只评估空间。
- * 只与开始时间早于本单的单据比较，修改时排除自身。
+ * 时间间隔与其他单据的开始时间比较，修改时排除自身。连亏只统计开始时间早于本单的已结算单据。
  */
 function buildOrderAdviceText({ open, stop, history, startAt = new Date(), excludeId = '', gateItems = [] }) {
   const R = ORDER_ADVICE_RULES;
@@ -3563,11 +3613,26 @@ function buildOrderAdviceText({ open, stop, history, startAt = new Date(), exclu
   }
 
   if (history) {
+    const intervalHours = findNearestStartIntervalHours(history, startAt, excludeId);
+    if (intervalHours == null) {
+      items.push({ level: 0, text: `时间间隔：没有其他单据，满足 ≥${R.minIntervalHours} 小时` });
+    } else if (intervalHours >= R.minIntervalHours) {
+      items.push({
+        level: 0,
+        text: `时间间隔 ${Number(intervalHours.toFixed(1))} 小时：达到 ≥${R.minIntervalHours} 小时`,
+      });
+    } else {
+      items.push({
+        level: 2,
+        text: `时间间隔 ${Number(intervalHours.toFixed(1))} 小时：低于 ${R.minIntervalHours} 小时，属于同一信号延续`,
+      });
+    }
     const lossStreak = countLossStreak(history, startAt, excludeId);
     if (lossStreak >= R.lossStreakPause) {
       items.push({ level: 2, text: `连续亏损 ${lossStreak} 单：重新分析调整交易系统` });
     }
   } else {
+    items.push({ level: 1, text: '时间间隔：历史单据获取失败，未评估' });
     items.push({ level: 1, text: '连亏：历史单据获取失败，未评估' });
   }
 
@@ -4238,8 +4303,8 @@ function getTrendConcessionLabel(rate) {
 
 function getChaseConcessionLabel(rate, sideOrRow = null) {
   const defs = sideOrRow != null
-    ? getChaseTierDefsBySide(sideOrRow)
-    : [...CHASE_LONG_TIER_DEFS, ...CHASE_SHORT_TIER_DEFS, ...LEGACY_CHASE_TIER_DEFS];
+    ? getChaseDisplayTierDefs(sideOrRow)
+    : [...CHASE_LONG_TIER_DEFS, ...CHASE_SHORT_TIER_DEFS, ...PREVIOUS_CHASE_TIER_DEFS, ...LEGACY_CHASE_TIER_DEFS];
   const matched = defs.find((item) => Math.abs(Number(item.rate) - Number(rate)) < 1e-9);
   return matched?.label || formatConcessionPercent(rate);
 }
@@ -4948,6 +5013,7 @@ function renderAdminConcessionsHtml(concessions, stopLabel, options = {}) {
     reverseOrder: options.reverseOrder === true,
     sortByRateAsc: options.sortByRateAsc === true,
     sortByChaseCapitalDesc: options.sortByChaseCapitalDesc === true,
+    chaseSideOrRow: options.chaseSideOrRow ?? null,
     assistLabels: options.assistLabels === true,
     formatRate: options.formatRate,
     groupBestPeers: options.groupBestPeers !== false,
@@ -7978,9 +8044,7 @@ function setPage(mode, options = {}) {
   const stats = document.getElementById('stats-page');
   const winrate = document.getElementById('winrate-page');
   const methodology = document.getElementById('methodology-page');
-  const theoryReserve = document.getElementById('theory-reserve-page');
   const aiAnalysis = document.getElementById('ai-analysis-page');
-  const playbook = document.getElementById('playbook-page');
   const cases = document.getElementById('cases-page');
   const observations = document.getElementById('observations-page');
   const btnFront = document.getElementById('btn-tab-front');
@@ -7988,12 +8052,10 @@ function setPage(mode, options = {}) {
   const btnStats = document.getElementById('btn-tab-stats');
   const btnWinrate = document.getElementById('btn-tab-winrate');
   const btnMethodology = document.getElementById('btn-tab-methodology');
-  const btnTheoryReserve = document.getElementById('btn-tab-theory-reserve');
   const btnAiAnalysis = document.getElementById('btn-tab-ai-analysis');
-  const btnPlaybook = document.getElementById('btn-tab-playbook');
   const btnCases = document.getElementById('btn-tab-cases');
   const btnObservations = document.getElementById('btn-tab-observations');
-  if (!front || !admin || !stats || !winrate || !methodology || !theoryReserve || !aiAnalysis || !playbook || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnTheoryReserve || !btnAiAnalysis || !btnPlaybook || !btnCases || !btnObservations) return;
+  if (!front || !admin || !stats || !winrate || !methodology || !aiAnalysis || !cases || !observations || !btnFront || !btnAdmin || !btnStats || !btnWinrate || !btnMethodology || !btnAiAnalysis || !btnCases || !btnObservations) return;
 
   // 兼容旧入口：trend / assist 都归入前台
   let requestedMode = mode;
@@ -8010,7 +8072,7 @@ function setPage(mode, options = {}) {
     requestedFrontMode = null;
   }
 
-  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'theory-reserve', 'ai-analysis', 'playbook', 'cases', 'observations', 'front'];
+  const allowedPages = ['admin', 'stats', 'winrate', 'methodology', 'ai-analysis', 'cases', 'observations', 'front'];
   const normalizedMode = allowedPages.includes(requestedMode) ? requestedMode : 'front';
   const wasFront = isFrontPage(currentPage);
   const wasEditing = Boolean(editingStrategyId);
@@ -8018,9 +8080,7 @@ function setPage(mode, options = {}) {
   const toStats = normalizedMode === 'stats';
   const toWinrate = normalizedMode === 'winrate';
   const toMethodology = normalizedMode === 'methodology';
-  const toTheoryReserve = normalizedMode === 'theory-reserve';
   const toAiAnalysis = normalizedMode === 'ai-analysis';
-  const toPlaybook = normalizedMode === 'playbook';
   const toCases = normalizedMode === 'cases';
   const toObservations = normalizedMode === 'observations';
   const toFront = normalizedMode === 'front';
@@ -8033,9 +8093,7 @@ function setPage(mode, options = {}) {
   stats.hidden = !toStats;
   winrate.hidden = !toWinrate;
   methodology.hidden = !toMethodology;
-  theoryReserve.hidden = !toTheoryReserve;
   aiAnalysis.hidden = !toAiAnalysis;
-  playbook.hidden = !toPlaybook;
   cases.hidden = !toCases;
   observations.hidden = !toObservations;
 
@@ -8046,17 +8104,14 @@ function setPage(mode, options = {}) {
   btnStats.classList.toggle('is-active', toStats);
   btnStats.setAttribute('aria-selected', toStats ? 'true' : 'false');
   btnWinrate.classList.toggle('is-active', toWinrate);
-  btnPlaybook.classList.toggle('is-active', toPlaybook);
-  btnPlaybook.setAttribute('aria-selected', toPlaybook ? 'true' : 'false');
   btnMethodology.classList.toggle('is-active', toMethodology);
-  btnTheoryReserve.classList.toggle('is-active', toTheoryReserve);
   btnAiAnalysis.classList.toggle('is-active', toAiAnalysis);
   btnCases.classList.toggle('is-active', toCases);
   btnObservations.classList.toggle('is-active', toObservations);
 
   const moreToggle = document.getElementById('admin-more-toggle');
   if (moreToggle) {
-    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toTheoryReserve || toAiAnalysis || toPlaybook || toCases);
+    moreToggle.classList.toggle('is-active', toWinrate || toObservations || toMethodology || toAiAnalysis || toCases);
   }
   closeAdminMoreMenu();
 
@@ -8096,24 +8151,12 @@ function setPage(mode, options = {}) {
     resetAssistPage();
     resetAdminPageState();
     renderMethodologyPage();
-  } else if (toTheoryReserve) {
-    pendingAdminFocusId = '';
-    resetFrontPage();
-    resetAssistPage();
-    resetAdminPageState();
-    renderTheoryReservePage();
   } else if (toAiAnalysis) {
     pendingAdminFocusId = '';
     resetFrontPage();
     resetAssistPage();
     resetAdminPageState();
     renderAiAnalysisPage();
-  } else if (toPlaybook) {
-    pendingAdminFocusId = '';
-    resetFrontPage();
-    resetAssistPage();
-    resetAdminPageState();
-    renderPlaybookPage();
   } else if (toCases) {
     pendingAdminFocusId = '';
     resetFrontPage();
@@ -8426,12 +8469,8 @@ if (btnExportStrategies) {
 }
 const btnTabMethodology = document.getElementById('btn-tab-methodology');
 if (btnTabMethodology) btnTabMethodology.addEventListener('click', () => setPage('methodology'));
-const btnTabTheoryReserve = document.getElementById('btn-tab-theory-reserve');
-if (btnTabTheoryReserve) btnTabTheoryReserve.addEventListener('click', () => setPage('theory-reserve'));
 const btnTabAiAnalysis = document.getElementById('btn-tab-ai-analysis');
 if (btnTabAiAnalysis) btnTabAiAnalysis.addEventListener('click', () => setPage('ai-analysis'));
-const btnTabPlaybook = document.getElementById('btn-tab-playbook');
-if (btnTabPlaybook) btnTabPlaybook.addEventListener('click', () => setPage('playbook'));
 const btnTabCases = document.getElementById('btn-tab-cases');
 if (btnTabCases) btnTabCases.addEventListener('click', () => setPage('cases'));
 const btnTabObservations = document.getElementById('btn-tab-observations');
