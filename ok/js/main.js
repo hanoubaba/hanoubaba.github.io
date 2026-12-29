@@ -471,13 +471,13 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义倒序（-50%、-20%、20%），仅影响显示 */
-function sortChaseConcessionItemsForDisplay(items, sideOrRow = null) {
+/** 追模式展示：按定义顺序（市价、-20%、-50%） */
+function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
     const ib = getChaseTierOrderIndex(b?.rate, sideOrRow);
-    if (ia !== ib) return ib - ia;
-    return Number(a?.rate) - Number(b?.rate);
+    if (ia !== ib) return ia - ib;
+    return Number(b?.rate) - Number(a?.rate);
   });
 }
 
@@ -4897,7 +4897,7 @@ function renderConcessionsHtml({
   wrapperClass,
   reverseOrder = false,
   sortByRateAsc = false,
-  sortByChaseDisplayOrder = false,
+  sortByChaseCapitalDesc = false,
   chaseSideOrRow = null,
   reversePriceQty = false,
   assistLabels = false,
@@ -4914,9 +4914,9 @@ function renderConcessionsHtml({
   if (reverseOrder) {
     // 趋势力预测等：按倍数从高到低
     displayItems = displayItems.slice().reverse();
-  } else if (sortByChaseDisplayOrder) {
-    // 追模式：按做多/做空各自档位定义倒序展示（-50%、-20%、20%）
-    displayItems = sortChaseConcessionItemsForDisplay(displayItems, chaseSideOrRow);
+  } else if (sortByChaseCapitalDesc) {
+    // 追模式：操作本金多的在前（按做多/做空各自档位资金顺序）
+    displayItems = sortChaseConcessionItemsByCapitalDesc(displayItems, chaseSideOrRow);
   } else if (sortByRateAsc) {
     displayItems = displayItems.slice().sort((a, b) => Number(a.rate) - Number(b.rate));
   } else if (!sideActionsMode && !assistLabels && displayItems.some((item) => toNumber(String(item?.quantity ?? '').replace(/,/g, '')) != null)) {
@@ -5065,7 +5065,7 @@ function renderAdminConcessionsHtml(concessions, stopLabel, options = {}) {
     reversePriceQty: options.reversePriceQty === true,
     reverseOrder: options.reverseOrder === true,
     sortByRateAsc: options.sortByRateAsc === true,
-    sortByChaseDisplayOrder: options.sortByChaseDisplayOrder === true,
+    sortByChaseCapitalDesc: options.sortByChaseCapitalDesc === true,
     chaseSideOrRow: options.chaseSideOrRow ?? null,
     assistLabels: options.assistLabels === true,
     formatRate: options.formatRate,
@@ -5804,20 +5804,6 @@ function getAlmostEndAlertAt(startAt) {
   return new Date(startAt.getTime() + ALARM_COPY_OFFSET_HOURS * 60 * 60 * 1000 - ALERT_LEAD_MS);
 }
 
-/** 凌晨 0–7 点（未到 7:00）的提醒推迟到当天 7:00；界面倒计时/时间展示不变 */
-function resolveAlarmDateTime(at) {
-  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return null;
-  if (at.getHours() >= 7) return at;
-  const adjusted = new Date(at.getTime());
-  adjusted.setHours(7, 0, 0, 0);
-  return adjusted;
-}
-
-function resolveAlarmCopyDateTime(startAt) {
-  // 倒计时终点与「即将结束」提醒一致：开始 + 12 小时再提前 3 分钟
-  return resolveAlarmDateTime(getAlmostEndAlertAt(startAt));
-}
-
 function formatCountdownDurationLabel(diffMs) {
   const totalSeconds = Math.max(1, Math.ceil(diffMs / 1000));
   const days = Math.floor(totalSeconds / 86400);
@@ -5831,7 +5817,8 @@ function formatCountdownDurationLabel(diffMs) {
 }
 
 function buildAlarmCopyText(_name, startAt, now = new Date()) {
-  const at = resolveAlarmCopyDateTime(startAt);
+  // 倒计时终点与「即将结束」提醒一致：开始 + 12 小时再提前 3 分钟
+  const at = getAlmostEndAlertAt(startAt);
   if (!at) return '';
   const duration = formatCountdownDurationLabel(at.getTime() - now.getTime());
   return `请帮我设置一个倒计时：${duration}，标题为周期即将结束，到点提醒我。`;
@@ -6649,12 +6636,12 @@ function buildAdminListItemHtml(row) {
         hideStopColumn: true,
         selectableStrategyId: '',
         isCurrentItem: (item) => isAdminConcessionCurrentItem(item, row),
-        // 趋势力预测：倍数由高到低；追模式：按定义倒序；其余趋势立项/趋势辅助：本金多的在前
+        // 趋势力预测：倍数由高到低；趋势立项/趋势辅助：本金多的在前
         reverseOrder: showCounterTrend,
         ...(isChaseTrend
           ? {
             formatRate: (rate) => getChaseConcessionLabel(rate, row),
-            sortByChaseDisplayOrder: true,
+            sortByChaseCapitalDesc: true,
             chaseSideOrRow: row,
           }
           : {}),
