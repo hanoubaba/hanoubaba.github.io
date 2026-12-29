@@ -324,7 +324,7 @@ const CONCESSION_RATES_BASIC = [
  * 本金按 1/2、1/4、1/8 逐级递减
  */
 const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
+  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 1 / 2 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
@@ -333,20 +333,20 @@ const CHASE_SHORT_TIER_DEFS = [
  * 本金按 1/2、1/4、1/8 逐级递减
  */
 const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 2 },
+  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 1 / 2 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
 ];
 /** 上一版追模式三档 50% / 20% / -20% 均分，仅用于已保存单据的展示 */
 const PREVIOUS_CHASE_TIER_DEFS = [
   { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 3 },
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 3 },
+  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 1 / 3 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 3 },
 ];
 const PREVIOUS_CHASE_TIER_RATES = [-0.2, 0.2, 0.5];
 /** 更早的追模式三档 6:3:1。价位与现行相同，展示时按单据时间区分 */
 const LEGACY_CHASE_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
+  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 6 / 10 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
@@ -363,6 +363,10 @@ const CHASE_LONG_TAKE_PROFIT_LARGE_R = 2.5;
 const REF_TAKE_PROFIT_R = 3;
 /** 止损复制：相对核心点位与止损点位差值再让出 2% 空间，防止恶意止损 */
 const STOP_LOSS_COPY_CUSHION_RATE = 0.02;
+/** 双倍止损：仅放大后台展示的止损空间，档位价格、数量、止盈仍按原止损计算 */
+const DOUBLE_STOP_LOSS_MULTIPLE = 2;
+const DOUBLE_STOP_LOSS_STORAGE_KEY = 'ok_double_stop_loss';
+let isDoubleStopLoss = false;
 
 function resolveChaseSide(sideOrRow) {
   if (sideOrRow === 'short' || sideOrRow === 'long') return sideOrRow;
@@ -467,13 +471,13 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义顺序（20%、-20%、-50%） */
-function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
+/** 追模式展示：按定义倒序（-50%、-20%、20%），仅影响显示 */
+function sortChaseConcessionItemsForDisplay(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
     const ib = getChaseTierOrderIndex(b?.rate, sideOrRow);
-    if (ia !== ib) return ia - ib;
-    return Number(b?.rate) - Number(a?.rate);
+    if (ia !== ib) return ib - ia;
+    return Number(a?.rate) - Number(b?.rate);
   });
 }
 
@@ -795,6 +799,38 @@ function syncDeveloperModeUI() {
   document.body.classList.toggle('developer-mode', isDeveloperMode);
 }
 
+function syncDoubleStopLossUI() {
+  const toggle = document.getElementById('double-stop-toggle');
+  if (!toggle) return;
+  toggle.classList.toggle('is-on', isDoubleStopLoss);
+  toggle.setAttribute('aria-checked', isDoubleStopLoss ? 'true' : 'false');
+}
+
+function loadDoubleStopLoss() {
+  try {
+    isDoubleStopLoss = localStorage.getItem(DOUBLE_STOP_LOSS_STORAGE_KEY) === '1';
+  } catch {
+    isDoubleStopLoss = false;
+  }
+  syncDoubleStopLossUI();
+  return isDoubleStopLoss;
+}
+
+function setDoubleStopLoss(enabled) {
+  isDoubleStopLoss = Boolean(enabled);
+  try {
+    localStorage.setItem(DOUBLE_STOP_LOSS_STORAGE_KEY, isDoubleStopLoss ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  syncDoubleStopLossUI();
+  // 立即刷新已渲染的列表，避免切回后台、数据返回前仍显示旧止损
+  if (Array.isArray(latestAdminRows) && latestAdminRows.length) {
+    renderAdminListItems();
+  }
+  return isDoubleStopLoss;
+}
+
 function restoreUnitCostInput() {
   syncUnitCostUI();
 }
@@ -838,6 +874,7 @@ async function stepMultiplier(delta) {
 function restoreConfigForm() {
   restoreUnitCostInput();
   restoreMultiplierInput();
+  syncDoubleStopLossUI();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
 }
@@ -2372,6 +2409,9 @@ const METHODOLOGY_SECTIONS = [
       '8、信号不好别开。\n一般都是诱惑的陷阱，炮灰进场以后，后续很快会出现真信号。',
       '9、其他未验证的策略很有诱惑性，但是未经验证，长期看综合结果一定不如空仓观望。\n要忍得住寂寞，场外做些有意义的事。',
       '10、信念来源于已验证过的可行性。',
+      '11、同时使用限价委托、市价委托、计划委托三种模式应对不同的场景。',
+      '12、时间空间已结束＋反向信号 这种可开单带个小尾巴保持连续节奏。',
+      '13、把交易从预测分析改为数学统计。\n不预测行情。坚持到底＋有利润就出(利润容易就早出，困难就坚持）。',
     ],
   },
   {
@@ -2797,6 +2837,7 @@ async function handleLoginSubmit(event) {
 async function enterAuthenticatedApp() {
   showApp();
   loadDeveloperMode();
+  loadDoubleStopLoss();
   loadDefaultTimeframe();
   loadCachedKellyRatioFallback();
   syncDeveloperModeUI();
@@ -4124,7 +4165,7 @@ function renderAdminTpSlBlock(modClass, label, value, ariaLabel, {
 }
 
 /** 止损复制价：沿远离核心点位方向，再让出差值的 2% 空间 */
-function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
+function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0, spaceMultiple = 1) {
   const entry = toNumber(entryPrice);
   const stop = toNumber(stopLoss);
   if (entry == null || stop == null || entry === stop) {
@@ -4132,10 +4173,21 @@ function buildStopLossCopyLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   }
   const stopDiff = Math.abs(entry - stop);
   const awayFromEntry = stop > entry ? 1 : -1;
-  const cushioned = clampPriceAtZero(stop + awayFromEntry * STOP_LOSS_COPY_CUSHION_RATE * stopDiff);
+  const cushioned = clampPriceAtZero(stop + awayFromEntry * (spaceMultiple - 1 + STOP_LOSS_COPY_CUSHION_RATE) * stopDiff);
   if (cushioned == null) return formatAdminPriceFromValue(stopLoss, decimalPlaces) || '—';
   const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
   return formatTrimmedFixedDecimals(cushioned, decimals);
+}
+
+/** 双倍止损展示价：核心点位到止损的距离放大为 2 倍；无法计算时返回 null */
+function buildDoubleStopLossLabel(entryPrice, stopLoss, decimalPlaces = 0) {
+  const entry = toNumber(entryPrice);
+  const stop = toNumber(stopLoss);
+  if (entry == null || stop == null || entry === stop) return null;
+  const doubled = clampPriceAtZero(entry + (stop - entry) * DOUBLE_STOP_LOSS_MULTIPLE);
+  if (doubled == null) return null;
+  const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
+  return formatTrimmedFixedDecimals(doubled, decimals);
 }
 
 function buildAdminPlanOrderDisplay(row) {
@@ -4187,6 +4239,7 @@ function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabe
   /** 追模式旧布局：止盈大在左、止盈在中（已由三档布局替代） */
   takeProfitLargeOnLeft = false,
   stopLossCopyLabel = null,
+  stopLossTitle = '止损',
 } = {}) {
   const tpSmallRaw = String(takeProfitSmallLabel ?? '').trim() || '—';
   const tpLargeRaw = String(takeProfitLargeLabel ?? '').trim() || '—';
@@ -4213,7 +4266,7 @@ function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabe
     '<div class="admin-item__tp-sl" aria-label="止盈止损">',
     leftBlock,
     centerBlock,
-    renderAdminTpSlBlock('admin-item__tp-sl-item--sl', '止损', slRaw, '止损价格', {
+    renderAdminTpSlBlock('admin-item__tp-sl-item--sl', stopLossTitle, slRaw, `${stopLossTitle}价格`, {
       copyText: slCopyRaw,
     }),
     '</div>',
@@ -4844,7 +4897,7 @@ function renderConcessionsHtml({
   wrapperClass,
   reverseOrder = false,
   sortByRateAsc = false,
-  sortByChaseCapitalDesc = false,
+  sortByChaseDisplayOrder = false,
   chaseSideOrRow = null,
   reversePriceQty = false,
   assistLabels = false,
@@ -4861,9 +4914,9 @@ function renderConcessionsHtml({
   if (reverseOrder) {
     // 趋势力预测等：按倍数从高到低
     displayItems = displayItems.slice().reverse();
-  } else if (sortByChaseCapitalDesc) {
-    // 追模式：操作本金多的在前（按做多/做空各自档位资金顺序）
-    displayItems = sortChaseConcessionItemsByCapitalDesc(displayItems, chaseSideOrRow);
+  } else if (sortByChaseDisplayOrder) {
+    // 追模式：按做多/做空各自档位定义倒序展示（-50%、-20%、20%）
+    displayItems = sortChaseConcessionItemsForDisplay(displayItems, chaseSideOrRow);
   } else if (sortByRateAsc) {
     displayItems = displayItems.slice().sort((a, b) => Number(a.rate) - Number(b.rate));
   } else if (!sideActionsMode && !assistLabels && displayItems.some((item) => toNumber(String(item?.quantity ?? '').replace(/,/g, '')) != null)) {
@@ -5012,7 +5065,7 @@ function renderAdminConcessionsHtml(concessions, stopLabel, options = {}) {
     reversePriceQty: options.reversePriceQty === true,
     reverseOrder: options.reverseOrder === true,
     sortByRateAsc: options.sortByRateAsc === true,
-    sortByChaseCapitalDesc: options.sortByChaseCapitalDesc === true,
+    sortByChaseDisplayOrder: options.sortByChaseDisplayOrder === true,
     chaseSideOrRow: options.chaseSideOrRow ?? null,
     assistLabels: options.assistLabels === true,
     formatRate: options.formatRate,
@@ -6578,6 +6631,15 @@ function buildAdminListItemHtml(row) {
   const sideTagHtml = sideLabel
     ? `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="${sideLabel}">${sideLabel}</span>`
     : '';
+  const stopRefEntry = isAssistLikeStrategy
+    ? (row?.inputStopLoss ?? row?.entryPrice)
+    : row?.entryPrice;
+  const stopRefPrice = isAssistLikeStrategy
+    ? (row?.inputPrice ?? row?.stopLossPrice)
+    : row?.stopLossPrice;
+  const doubleStopLabel = isDoubleStopLoss
+    ? buildDoubleStopLossLabel(stopRefEntry, stopRefPrice, priceDecimalPlaces)
+    : null;
   const tableBodyHtml = showPlanOrder
     ? renderAdminPlanOrderHtml(planOrder)
     : [
@@ -6587,12 +6649,12 @@ function buildAdminListItemHtml(row) {
         hideStopColumn: true,
         selectableStrategyId: '',
         isCurrentItem: (item) => isAdminConcessionCurrentItem(item, row),
-        // 趋势力预测：倍数由高到低；趋势立项/趋势辅助：本金多的在前
+        // 趋势力预测：倍数由高到低；追模式：按定义倒序；其余趋势立项/趋势辅助：本金多的在前
         reverseOrder: showCounterTrend,
         ...(isChaseTrend
           ? {
             formatRate: (rate) => getChaseConcessionLabel(rate, row),
-            sortByChaseCapitalDesc: true,
+            sortByChaseDisplayOrder: true,
             chaseSideOrRow: row,
           }
           : {}),
@@ -6607,15 +6669,13 @@ function buildAdminListItemHtml(row) {
       // 游客不展示止盈小 / 止盈大 / 止损
       (showCounterTrend || guestReadOnly)
         ? ''
-        : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLabel, {
+        : renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, doubleStopLabel ?? stopLabel, {
+          stopLossTitle: doubleStopLabel != null ? '双倍止损' : '止损',
           stopLossCopyLabel: buildStopLossCopyLabel(
-            isAssistLikeStrategy
-              ? (row?.inputStopLoss ?? row?.entryPrice)
-              : row?.entryPrice,
-            isAssistLikeStrategy
-              ? (row?.inputPrice ?? row?.stopLossPrice)
-              : row?.stopLossPrice,
+            stopRefEntry,
+            stopRefPrice,
             priceDecimalPlaces,
+            doubleStopLabel != null ? DOUBLE_STOP_LOSS_MULTIPLE : 1,
           ),
         }),
     ].join('');
@@ -8448,6 +8508,14 @@ function bindMultiplierStep(id, delta) {
 bindMultiplierStep('multiplier-dec', -1);
 bindMultiplierStep('multiplier-inc', 1);
 syncMultiplierUI();
+const doubleStopToggle = document.getElementById('double-stop-toggle');
+if (doubleStopToggle) {
+  doubleStopToggle.addEventListener('click', () => {
+    const next = setDoubleStopLoss(!isDoubleStopLoss);
+    showToast(next ? '双倍止损已开启' : '双倍止损已关闭');
+  });
+}
+loadDoubleStopLoss();
 const developerModeToggle = document.getElementById('developer-mode-toggle');
 if (developerModeToggle) {
   developerModeToggle.addEventListener('click', () => {
