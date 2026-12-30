@@ -1002,58 +1002,6 @@ body.guest-mode .admin-more {
   border-top: 1px solid var(--border-soft);
 }
 
-.admin-item__desc {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  margin: 0;
-  padding: 6px var(--admin-tier-pad-x, 8px) 7px;
-  border-top: 1px solid var(--border-soft);
-}
-
-.admin-item__advice {
-  appearance: none;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.admin-item__advice-summary,
-.admin-item__advice-detail {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
-}
-
-.admin-item__advice-detail {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.admin-item__desc-text {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 .admin-item__modes {
   display: flex;
   align-items: center;
@@ -1700,125 +1648,6 @@ span.admin-outcome-btn {
   border-color: #fdba74;
   background: #fff7ed;
   color: #9a3412;
-}
-
-.admin-mode-tag--plan {
-  border-color: #93c5fd;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.admin-item--plan-order {
-  border-color: #93c5fd;
-}
-
-.admin-item__plan-group {
-  background: #f8fbff;
-}
-
-.admin-item__plan-title {
-  margin: 0;
-  padding: 8px var(--admin-tier-pad-x, 8px) 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.admin-item__plan-order {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  align-items: stretch;
-  padding: 8px var(--admin-tier-pad-x, 8px);
-  background: #f8fbff;
-  font-size: 15px;
-  line-height: 1.3;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item,
-.admin-item__plan-order .admin-item__tp-sl-item.admin-copy-value {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  min-width: 0;
-  min-height: 44px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  text-align: left;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-value {
-  white-space: nowrap;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value {
-  color: #475569;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value {
-  color: #92400e;
-  background: #fffbeb;
-  border: 1px solid #fcd34d;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value {
-  color: #15803d;
-  background: linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%);
-  border: 1px solid #86efac;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value {
-  color: #be123c;
-  background: linear-gradient(180deg, #fff 0%, #ffe4e6 100%);
-  border: 1px solid #fda4af;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value:hover,
-.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value:focus-visible {
-  background: #e2e8f0;
-  border-color: #94a3b8;
-  box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.16);
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value:hover,
-.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value:focus-visible {
-  background: #fef3c7;
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.18);
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value:hover,
-.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value:focus-visible {
-  background: #bbf7d0;
-  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.28);
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value:hover,
-.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value:focus-visible {
-  background: #fecdd3;
-  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.26);
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-price.admin-copy-value:active {
-  background: #cbd5e1;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-qty.admin-copy-value:active {
-  background: #fde68a;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-tp.admin-copy-value:active {
-  background: #86efac;
-}
-
-.admin-item__plan-order .admin-item__tp-sl-item--plan-sl.admin-copy-value:active {
-  background: #fda4af;
 }
 
 /* 顺势而为卡片：青绿斜纹，区别于趋势绿 / 反趋势橙 */
@@ -2841,15 +2670,6 @@ span.admin-outcome-btn {
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 36px;
-}
-
-.field-input--textarea {
-  min-height: 0;
-  height: auto;
-  resize: none;
-  overflow: hidden;
-  line-height: 1.4;
-  font-family: inherit;
 }
 
 .field--spaced {
@@ -4128,10 +3948,6 @@ span.admin-outcome-btn {
     padding: 7px 8px;
     border-radius: 8px;
     font-size: 16px;
-  }
-
-  .field-input--textarea {
-    min-height: 0;
   }
 
   .field-input:focus {

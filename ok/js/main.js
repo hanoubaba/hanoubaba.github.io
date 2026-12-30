@@ -563,7 +563,7 @@ const ASSIST_TITLE_SUFFIX = ' (顺势而为)';
 const TIER_ASSIST_TITLE_SUFFIX = ' (趋势辅助)';
 /** 前台名称默认值；新建单据写入该名称 */
 const DEFAULT_STRATEGY_NAME = 'btc';
-/** 手动回测专用单据：后台不展示时间、模式、盈亏按钮与开单评测 */
+/** 手动回测专用单据：后台不展示时间、模式、盈亏按钮 */
 const DEMO_STRATEGY_NAME = 'demo';
 /** 趋势辅助：与趋势立项同为 5 档，每档固定本金 */
 const TIER_ASSIST_RATES = [
@@ -1383,11 +1383,6 @@ const STRATEGY_VIEW_MODE_COUNTER = 'counter_trend';
 /** 趋势力预测模式暂时关闭，后期再打开 */
 const ADMIN_COUNTER_TREND_MODE_ENABLED = false;
 const STRATEGY_VIEW_MODE_TIER_ASSIST = 'tier_assist';
-const STRATEGY_VIEW_MODE_PLAN = 'plan_order';
-/** 计划委托：数量按配置本金的 100% 计风险 */
-const PLAN_ORDER_CAPITAL_FACTOR = 1;
-/** 计划委托：止盈按反开风险的 9R，价格不随仓位比例改动 */
-const PLAN_ORDER_TAKE_PROFIT_R = 9;
 
 function normalizeStrategyViewMode(value) {
   if (value === STRATEGY_VIEW_MODE_COUNTER) return STRATEGY_VIEW_MODE_COUNTER;
@@ -1620,13 +1615,6 @@ function getTierAssistSourceRate(row) {
   return Number.isFinite(rate) ? rate : null;
 }
 
-/** 去掉趋势辅助自动写入的「趋势辅助·做多/做空；来源 xR」前缀 */
-function stripTierAssistMetaDescription(description) {
-  return String(description ?? '')
-    .replace(/^趋势辅助·(?:做多|做空)(?:；\s*来源\s*\d+(?:\.\d+)?R)?；?/i, '')
-    .trim();
-}
-
 function isCounterTrendItemCurrentTierAssist(item, parentRow) {
   if (!item || !parentRow) return false;
   const assist = findRelatedTierAssistRow(parentRow);
@@ -1770,36 +1758,8 @@ function buildAssistConcessionsFromRow(row) {
   return buildAssistConcessionItems(from, to, null, decimalPlaces, getAssistDisplayTierOpenCost(row));
 }
 
-function getTrendCorePrice(row) {
-  return toNumber(row?.inputPrice ?? row?.entryPrice);
-}
-
-function getTrendStopPrice(row) {
-  return toNumber(row?.stopLossPrice ?? row?.inputStopLoss);
-}
-
-function canShowPlanOrder(row) {
-  if (getAdminStrategyTypeInfo(row).type !== 'trend') return false;
-  const core = getTrendCorePrice(row);
-  const stop = getTrendStopPrice(row);
-  return core != null && stop != null && core !== stop;
-}
-
-function isAdminPlanOrderView(row) {
-  return canShowPlanOrder(row)
-    && normalizeViewState(row?.viewState).adminPlanOrder === true;
-}
-
-function withAdminPlanOrderFlag(viewState, enabled) {
-  const next = { ...normalizeViewState(viewState) };
-  if (enabled) next.adminPlanOrder = true;
-  else delete next.adminPlanOrder;
-  return next;
-}
-
 function isAdminCounterTrendView(row) {
   return ADMIN_COUNTER_TREND_MODE_ENABLED
-    && !isAdminPlanOrderView(row)
     && canShowCounterTrend(row)
     && normalizeStrategyViewMode(row?.viewMode) === STRATEGY_VIEW_MODE_COUNTER;
 }
@@ -1867,62 +1827,6 @@ function arrangeLinkedTierAssistRows(rows) {
   return result;
 }
 
-async function setAdminStrategyViewMode(strategyId, row, nextViewMode, extra = {}) {
-  const id = String(strategyId ?? '').trim();
-  const requested = String(nextViewMode ?? '').trim();
-  const nextIsPlan = requested === STRATEGY_VIEW_MODE_PLAN;
-  const nextMode = nextIsPlan ? STRATEGY_VIEW_MODE_TREND : coerceSupportedViewMode(nextViewMode);
-  if (!id || updatingAdminViewModeIds.has(id)) return false;
-  if (normalizeStrategyViewMode(nextViewMode) === STRATEGY_VIEW_MODE_TIER_ASSIST) {
-    return false;
-  }
-  if (nextIsPlan && !canShowPlanOrder(row)) {
-    showToast('当前单据无法切换计划委托');
-    return false;
-  }
-  if (nextMode === STRATEGY_VIEW_MODE_COUNTER && (!ADMIN_COUNTER_TREND_MODE_ENABLED || !canShowCounterTrend(row))) {
-    showToast('当前单据无法切换趋势力预测');
-    return false;
-  }
-  const prevViewMode = normalizeStrategyViewMode(row?.viewMode);
-  const prevViewState = normalizeViewState(row?.viewState);
-  const baseViewState = extra.viewState !== undefined
-    ? normalizeViewState(extra.viewState)
-    : prevViewState;
-  const nextViewState = withAdminPlanOrderFlag(baseViewState, nextIsPlan);
-  const viewStateChanged = JSON.stringify(nextViewState) !== JSON.stringify(prevViewState);
-  if (prevViewMode === nextMode && !viewStateChanged) return true;
-
-  updatingAdminViewModeIds.add(id);
-  latestAdminRows = latestAdminRows.map((item) => (
-    String(item?.id ?? '').trim() === id
-      ? { ...item, viewMode: nextMode, viewState: nextViewState }
-      : item
-  ));
-  renderAdminListItems();
-  let ok = true;
-  try {
-    const patch = { viewMode: nextMode };
-    if (viewStateChanged || extra.viewState !== undefined || nextIsPlan || prevViewState.adminPlanOrder === true) {
-      patch.viewState = nextViewState;
-    }
-    await updateStrategyView(id, patch);
-  } catch (err) {
-    ok = false;
-    console.error('[admin-view-mode-sync]', err);
-    latestAdminRows = latestAdminRows.map((item) => (
-      String(item?.id ?? '').trim() === id
-        ? { ...item, viewMode: prevViewMode, viewState: prevViewState }
-        : item
-    ));
-    showToast('视图切换失败，请先执行 supabase.sql');
-  } finally {
-    updatingAdminViewModeIds.delete(id);
-    renderAdminListItems();
-  }
-  return ok;
-}
-
 const SUPABASE_URL = 'https://rxggjijrfafcrmtkqkuv.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_8B1PLTeHhtPou4lPt9cl6w_O2hipMVY';
 const AUTH_STORAGE_KEY = 'ok_supabase_session';
@@ -1960,13 +1864,7 @@ const METHODOLOGY_SECTIONS = [
   {
     title: '大道至简',
     items: [
-      '严格模式',
-      '一次性策略',
-      '轻仓保底',
-      '确认加仓',
-      '止损反开',
-      '形态破坏就走',
-      '生命周期：主线（包括止损反开）、主线结束（时间空间形态满足止盈反开）、反向止盈结束',
+      '认准方向，坚定信念，排除万难，坚持到底'
     ],
   },
   {
@@ -2001,12 +1899,11 @@ const METHODOLOGY_SECTIONS = [
       '前因后果，主浪余波。',
       '资本的原始积累，后期会越来越容易。',
       '起点是三线齐飞形态，重点是止盈大。',
-      '碰到标准信号按计划仓位执行，不加大仓位（回测优势偏薄）；失败反开回测亏损，暂不采用。',
+      '碰到标准信号按计划仓位执行，不加大仓位（回测优势偏薄）。',
       '奇思妙想不可靠，所有的非严格策略都是无用功。',
       '要有两天开一单的心理准备。',
       '酝酿久了，必出大行情。只做趋势大单，不做偷鸡小单。',
       '必出结果：止盈，止损，交叉。',
-      '严格模式＋止损反开：回测未验证（失败反开全年 -12.9R），暂不采用。严格模式加开单限制后胜率约56%，靠盈亏比盈利。',
       '操作建议：以日线方向为准，不要求4h一致；起点到止损空间 ≥0.7%；连续亏损3单时重新分析调整交易系统。',
       '空间是盈利的关键：空间 <0.7% 的信号扣掉手续费没有优势，宁可不开。',
     ],
@@ -2409,16 +2306,15 @@ const METHODOLOGY_SECTIONS = [
       '8、信号不好别开。\n一般都是诱惑的陷阱，炮灰进场以后，后续很快会出现真信号。',
       '9、其他未验证的策略很有诱惑性，但是未经验证，长期看综合结果一定不如空仓观望。\n要忍得住寂寞，场外做些有意义的事。',
       '10、信念来源于已验证过的可行性。',
-      '11、同时使用限价委托、市价委托、计划委托三种模式应对不同的场景。',
-      '12、时间空间已结束＋反向信号 这种可开单带个小尾巴保持连续节奏。',
-      '13、把交易从预测分析改为数学统计。\n不预测行情。坚持到底＋有利润就出(利润容易就早出，困难就坚持）。',
+      '11、时间空间已结束＋反向信号 这种可开单带个小尾巴保持连续节奏。',
+      '12、把交易从预测分析改为数学统计。\n不预测行情。坚持到底＋有利润就出(利润容易就早出，困难就坚持）。',
     ],
   },
   {
     title: '理论胜率90%，实际执行特殊情况',
     items: [
       '1、短线恶意插针，中线形态不变。\n这时候需要半仓扛单或者短线先退出观测。',
-      '2、形态很好突然变方向。\n消息面短期影响，止损反开空间更大。',
+      '2、形态很好突然变方向。\n消息面短期影响。',
       '3、观测不准，信号不佳，时间间隔或者空间止损找的不对。这种算无效开单。',
       '4、空间未到目标止盈。时间结束需要尽快离场，否则风险特别大。可能是开口测量不准造成的，保住大头就好。',
       '5、不给回撤，挂不上单。没办法只能错过。',
@@ -2441,17 +2337,17 @@ const AI_ANALYSIS_SECTIONS = [
     title: '2、当前策略规则（回测依据）',
     items: [
       '入场周期：15分钟。日线定方向（EMA21 与 MA25 交叉），不管4小时方向。',
-      '日线方向：EMA21 与 MA25 和开单方向一致。开单时自动评测，只提醒不拦截。',
-      '时间间隔：与其他单据开始时间间隔 ≥10 小时。开单时自动评测，只提醒不拦截。',
+      '日线方向：EMA21 与 MA25 和开单方向一致。',
+      '时间间隔：与其他单据开始时间间隔 ≥10 小时。',
       '开单环境暂不作为开单条件。',
       '信号：15分钟 MA7 / EMA21 / MA25 三线交叉同向。',
       '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多）。',
       '三档挂单：20% / -20% / -50%，本金按 1/2、1/4、1/8 逐级递减，按风险计算数量。',
       '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；其余档位继续挂到 12 小时。',
-      '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。不做反开。',
+      '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。',
       '周期节点：单据有效期 12 小时（原 10 小时）。回测挂单有效期 10h→12h 几乎无差别（+34.2R → +33.7R）；但成交后提前到 10 小时平仓会降到 +30.8R，持有满 12 小时更好。',
       '开单过滤：空间（核心到止损）≥0.7%。',
-      '现行口径：三档 20% / -20% / -50%，本金 1/2、1/4、1/8，止盈 2.5R 或 12 小时，保留日线方向、空间、10 小时开单间隔、市价兜底。开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统。',
+      '现行口径：三档 20% / -20% / -50%，本金 1/2、1/4、1/8，止盈 2.5R 或 12 小时，保留日线方向、空间、10 小时开单间隔、市价兜底。开单环境暂不使用。',
     ],
   },
   {
@@ -2497,25 +2393,11 @@ const AI_ANALYSIS_SECTIONS = [
     ],
   },
   {
-    title: '6、反开回测（暂不采用）',
-    items: [
-      '失败反开（止损价反向，止损=核心，止盈 9R）：全年 -12.9R，9R 几乎碰不到；止盈改为 1.5~2R 时转为小幅盈利。',
-      '止盈反开（止盈大处反向，止损外延 1R，止盈回到止盈小）：12月单边行情 15 次 +5R，全年加日线过滤后接近 0，暂无稳定优势。',
-      '不要在止盈小处反开：趋势多数仍在延续，回测全部亏损。',
-      '永续合约两年复测（结果按反开单自身风险计，1 = 反开单打满止损）：327 笔原单中 93 笔打止损、78 笔止盈、156 笔到时平仓。',
-      '止损反开｜符合开单限制的单：止盈 1R~9R 全部亏损（-17.6 ~ -24.2），胜率只有 26%~36%。好信号打到止损多是插针洗盘，之后趋势继续，反开单又被打回核心点位。',
-      '止损反开｜不符合开单限制的单：止盈 1R~3R 合计都在 0 附近；止盈 9R +6.6，但 2025 年 +10.4、2026 年 -3.8，靠少数大单，不稳定。按不符合原因拆分（周末 / 低波动 / EMA21 逆侧）也没有两年都为正的组。',
-      '止盈反开：所有分组都亏损（全部 -20.2，符合限制 -3.5，不符合 -16.7）；按波动、RSI、方向、空间拆分，没有一组两年都为正。',
-      '综合结论：两种反开都不建议操作。不符合限制的单，最优做法是不开（0R），改做止损反开也只是约 0R，还多付手续费、多占精力；止盈反开稳定亏损。',
-    ],
-  },
-  {
-    title: '7、待验证与注意事项',
+    title: '6、待验证与注意事项',
     items: [
       '不加开单限制时 2025 年小亏、2026 年盈利；加上四项限制后两年都盈利，但笔数少、优势仍偏薄，需要持续按月复盘，不宜加大仓位。',
       '回测未模拟插针、滑点和手动挑形态，实盘建议小仓位验证，每月用「本月单据」统计对照。',
       '回测脚本：~/ok-data/tiers.py（三档挂单）、filters.py / combo.py / robust.py（过滤维度）、mtf.py（多周期）、mtf4h.py（4h 入场）、classic.py（经典策略对比）。',
-      '开单限制只读取 BTC-USDT-SWAP 行情，开其他品种时自动校验结果不适用，需手动判断。',
     ],
   },
 ];
@@ -3460,313 +3342,7 @@ function getStartSlotValueFromRow(row) {
   return formatStartSlotValue(floorDateToStep(startAt, stepMinutes));
 }
 
-/**
- * 开单建议：来自 2025+2026 BTC-USDT 15m 两档挂单回测（日线方向 + 15m 三线交叉顺势，持有 ≤12h）。
- * 开单过滤：日线方向 + 空间 ≥0.7% + 与其他单据开始时间间隔 ≥10 小时。
- * 开单环境暂不使用。连续亏损 3 单时提示重新分析调整交易系统；
- * 空间 <0.7% 的信号无优势，门槛再提高单数太少；要求 4h 同向反而收益更低。
- */
-const ORDER_ADVICE_RULES = {
-  minSpacePct: 0.7,
-  lossStreakPause: 3,
-  minIntervalHours: 10,
-};
-const ORDER_ADVICE_HISTORY_TTL_MS = 60 * 1000;
-const ORDER_ADVICE_TAG_RE = /^【(合格|注意|不合格|确认|必须)】/;
-let orderAdviceHistory = { rows: [], fetchedAt: 0 };
-let orderAdviceRequestId = 0;
-
-/** 时间以单据开始时间为准，缺失时回退创建时间 */
-async function fetchOrderAdviceHistory({ force = false } = {}) {
-  if (!force && Date.now() - orderAdviceHistory.fetchedAt < ORDER_ADVICE_HISTORY_TTL_MS) {
-    return orderAdviceHistory.rows;
-  }
-  const params = [
-    'select=id,start_at,created_at,outcome_status',
-    `view_mode=eq.${STRATEGY_VIEW_MODE_TREND}`,
-    'order=created_at.desc',
-    'limit=100',
-  ];
-  const res = await supabaseFetch(`${STRATEGIES_ENDPOINT}?${params.join('&')}`, {
-    headers: getSupabaseHeaders(),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  const list = await res.json();
-  const rows = (Array.isArray(list) ? list : [])
-    .map((row) => ({
-      id: String(row?.id ?? ''),
-      startAt: new Date(row?.start_at || row?.created_at),
-      outcomeStatus: row?.outcome_status,
-    }))
-    .filter((row) => Number.isFinite(row.startAt.getTime()));
-  orderAdviceHistory = { rows, fetchedAt: Date.now() };
-  return rows;
-}
-
-/**
- * 日线方向：开单时自动判断。开单环境暂不使用。
- * 只写入评测提醒，不拦截保存；行情取自 OKX 公开接口，获取失败照常开单。
- */
-const ORDER_GATE_INST = 'BTC-USDT-SWAP';
-const ORDER_GATE_RULES = { minAtrPct: 0.25, atrBars: 96, maxTrendRsi: 70, rsiBars: 14 };
-const OKX_HISTORY_CANDLES_URL = 'https://www.okx.com/api/v5/market/history-candles';
-const BEIJING_OFFSET_MS = 8 * 3600000;
-const BAR_15M_MS = 15 * 60000;
-const ORDER_GATE_TTL_MS = 60 * 1000;
-const ORDER_GATE_TIMEOUT_MS = 8000;
-let orderGateCache = { key: '', fetchedAt: 0, promise: null };
-
-/** 返回早于 beforeMs 的已收盘 K 线，按时间升序：[ts, open, high, low, close] */
-async function fetchOkxClosedCandles(bar, beforeMs, count) {
-  const rows = [];
-  let after = beforeMs;
-  while (rows.length < count) {
-    const url = `${OKX_HISTORY_CANDLES_URL}?instId=${ORDER_GATE_INST}&bar=${bar}&limit=100&after=${after}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout?.(ORDER_GATE_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`OKX ${res.status}`);
-    const json = await res.json();
-    const data = Array.isArray(json?.data) ? json.data : [];
-    if (json?.code !== '0' || !data.length) break;
-    data.forEach((c) => {
-      if (c[8] === '1') rows.push([Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3]), Number(c[4])]);
-    });
-    after = data[data.length - 1][0];
-  }
-  return rows.sort((a, b) => a[0] - b[0]);
-}
-
-function calcEmaLast(values, n) {
-  const k = 2 / (n + 1);
-  return values.reduce((e, v, i) => (i === 0 ? v : v * k + e * (1 - k)), 0);
-}
-
-function calcRsiLast(closes, n) {
-  let gain = 0;
-  let loss = 0;
-  for (let i = 1; i < closes.length; i += 1) {
-    const ch = closes[i] - closes[i - 1];
-    const up = Math.max(ch, 0);
-    const down = Math.max(-ch, 0);
-    if (i <= n) {
-      gain += up / n;
-      loss += down / n;
-    } else {
-      gain = (gain * (n - 1) + up) / n;
-      loss = (loss * (n - 1) + down) / n;
-    }
-  }
-  return loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
-}
-
-/** 信号K线 = 开始时间所在的 15m K 线（未收盘则取上一根）；日线取开始日（北京时间）之前已收盘的 */
-async function loadOrderGateMarket(startAt) {
-  const R = ORDER_GATE_RULES;
-  const barEnd = Math.min(Math.floor(startAt.getTime() / BAR_15M_MS) * BAR_15M_MS + BAR_15M_MS, Date.now());
-  const dayStart = Math.floor((startAt.getTime() + BEIJING_OFFSET_MS) / 86400000) * 86400000 - BEIJING_OFFSET_MS;
-  const [bars, days] = await Promise.all([
-    fetchOkxClosedCandles('15m', barEnd, 300),
-    fetchOkxClosedCandles('1D', dayStart, 100),
-  ]);
-  if (bars.length <= R.atrBars || days.length < 25) throw new Error('OKX K 线数量不足');
-  const closes = bars.map((c) => c[4]);
-  const recent = bars.slice(-R.atrBars - 1);
-  let trSum = 0;
-  for (let i = 1; i < recent.length; i += 1) {
-    const [, , high, low] = recent[i];
-    const prevClose = recent[i - 1][4];
-    trSum += Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose));
-  }
-  const price = closes[closes.length - 1];
-  const dayCloses = days.map((c) => c[4]);
-  return {
-    barTs: bars[bars.length - 1][0],
-    price,
-    atrPct: (trSum / R.atrBars / price) * 100,
-    rsi: calcRsiLast(closes, R.rsiBars),
-    ema21: calcEmaLast(dayCloses, 21),
-    ma25: dayCloses.slice(-25).reduce((s, v) => s + v, 0) / 25,
-  };
-}
-
-function getOrderGateMarket(startAt, { force = false } = {}) {
-  const key = String(Math.floor(startAt.getTime() / BAR_15M_MS));
-  const fresh = Date.now() - orderGateCache.fetchedAt < ORDER_GATE_TTL_MS;
-  if (!force && fresh && orderGateCache.key === key && orderGateCache.promise) return orderGateCache.promise;
-  const promise = loadOrderGateMarket(startAt);
-  orderGateCache = { key, fetchedAt: Date.now(), promise };
-  promise.catch(() => {
-    if (orderGateCache.promise === promise) orderGateCache = { key: '', fetchedAt: 0, promise: null };
-  });
-  return promise;
-}
-
-/** market 为 null 表示行情获取失败；日线方向只写入评测，不在前台弹出提醒 */
-function buildOrderGateItems({ open, stop, market }) {
-  const side = open > stop ? 1 : -1;
-  const sideLabel = side > 0 ? '做多' : '做空';
-  const fmt = (v) => Number(v.toFixed(2));
-  if (!market) {
-    return [{ level: 1, text: `行情：OKX ${ORDER_GATE_INST} 数据获取失败，日线方向未自动评测` }];
-  }
-  const trendOk = side * (market.ema21 - market.ma25) > 0;
-  return [trendOk
-    ? { level: 0, text: `日线方向：EMA21 ${fmt(market.ema21)} 在 MA25 ${fmt(market.ma25)} ${side > 0 ? '上方' : '下方'}，与${sideLabel}一致` }
-    : { level: 2, text: `日线方向：EMA21 ${fmt(market.ema21)} 在 MA25 ${fmt(market.ma25)} ${side > 0 ? '下方' : '上方'}，与${sideLabel}相反` }];
-}
-
-/** 与其他单据开始时间的最近间隔；没有可比较单据时返回 null */
-function findNearestStartIntervalHours(history, startAt, excludeId = '') {
-  if (!history || !startAt) return null;
-  let nearestMs = null;
-  history.forEach((row) => {
-    if (!row || row.id === excludeId || !(row.startAt instanceof Date)) return;
-    const diff = Math.abs(row.startAt.getTime() - startAt.getTime());
-    if (!Number.isFinite(diff)) return;
-    if (nearestMs == null || diff < nearestMs) nearestMs = diff;
-  });
-  return nearestMs == null ? null : nearestMs / 3600000;
-}
-
-function countLossStreak(history, startAt, excludeId = '') {
-  if (!history) return 0;
-  const prior = history
-    .filter((row) => row.id !== excludeId && row.startAt < startAt)
-    .sort((x, y) => y.startAt - x.startAt);
-  const settled = prior.filter((row) => row.outcomeStatus === 'profit' || row.outcomeStatus === 'loss');
-  let lossStreak = 0;
-  while (lossStreak < settled.length && settled[lossStreak].outcomeStatus === 'loss') lossStreak += 1;
-  return lossStreak;
-}
-
-/**
- * startAt：本单开始时间；history 为 null 表示历史获取失败，只评估空间。
- * 时间间隔与其他单据的开始时间比较，修改时排除自身。连亏只统计开始时间早于本单的已结算单据。
- */
-function buildOrderAdviceText({ open, stop, history, startAt = new Date(), excludeId = '', gateItems = [] }) {
-  const R = ORDER_ADVICE_RULES;
-  const items = [...gateItems];
-  const spacePct = (Math.abs(open - stop) / open) * 100;
-  const spaceLabel = `${Number(spacePct.toFixed(2))}%`;
-  if (spacePct >= R.minSpacePct) {
-    items.push({ level: 0, text: `空间 ${spaceLabel}：达到 ≥${R.minSpacePct}% 门槛` });
-  } else {
-    items.push({ level: 2, text: `空间 ${spaceLabel}：低于 ${R.minSpacePct}% 门槛，回测无优势（手续费与噪音占比过高）` });
-  }
-
-  if (history) {
-    const intervalHours = findNearestStartIntervalHours(history, startAt, excludeId);
-    if (intervalHours == null) {
-      items.push({ level: 0, text: `时间间隔：没有其他单据，满足 ≥${R.minIntervalHours} 小时` });
-    } else if (intervalHours >= R.minIntervalHours) {
-      items.push({
-        level: 0,
-        text: `时间间隔 ${Number(intervalHours.toFixed(1))} 小时：达到 ≥${R.minIntervalHours} 小时`,
-      });
-    } else {
-      items.push({
-        level: 2,
-        text: `时间间隔 ${Number(intervalHours.toFixed(1))} 小时：低于 ${R.minIntervalHours} 小时，属于同一信号延续`,
-      });
-    }
-    const lossStreak = countLossStreak(history, startAt, excludeId);
-    if (lossStreak >= R.lossStreakPause) {
-      items.push({ level: 2, text: `连续亏损 ${lossStreak} 单：重新分析调整交易系统` });
-    }
-  } else {
-    items.push({ level: 1, text: '时间间隔：历史单据获取失败，未评估' });
-    items.push({ level: 1, text: '连亏：历史单据获取失败，未评估' });
-  }
-
-  const worst = Math.max(...items.map((item) => item.level));
-  const conclusion = ['建议开单', '谨慎开单', '不建议开单'][worst];
-  const tags = ['【合格】', '【注意】', '【不合格】'];
-  return [
-    `开单评测：${conclusion}`,
-    ...items.map((item) => `${tags[item.level]}${item.text}`),
-  ].join('\n');
-}
-
-/** 去掉备注里已有的评测块，保留其余手写内容 */
-function stripOrderAdviceText(text) {
-  const lines = String(text ?? '').split('\n');
-  const kept = [];
-  let inAdvice = false;
-  lines.forEach((line) => {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('开单评测：')) {
-      inAdvice = true;
-      return;
-    }
-    if (inAdvice && ORDER_ADVICE_TAG_RE.test(trimmed)) return;
-    inAdvice = false;
-    kept.push(line);
-  });
-  return kept.join('\n').trim();
-}
-
-function syncRemarkInputHeight() {
-  const remarkEl = document.getElementById('remark-input');
-  if (!remarkEl) return;
-  remarkEl.style.height = 'auto';
-  const nextHeight = remarkEl.scrollHeight;
-  if (nextHeight > 0) remarkEl.style.height = `${nextHeight}px`;
-}
-
-function setRemarkAdviceText(adviceText) {
-  const remarkEl = document.getElementById('remark-input');
-  if (!remarkEl) return;
-  const rest = stripOrderAdviceText(remarkEl.value);
-  remarkEl.value = [adviceText, rest].filter(Boolean).join('\n');
-  syncRemarkInputHeight();
-}
-
-function clearOrderAdvice() {
-  orderAdviceRequestId += 1;
-  setRemarkAdviceText('');
-}
-
-function getTrendStartAtForAdvice() {
-  const sel = getStartTimeFieldEls('trend').sel;
-  const value = sel && 'value' in sel ? String(sel.value).trim() : '';
-  return (value && getStartDateTime(value)) || new Date();
-}
-
-/** 返回 { limits: 不满足的开单限制文案[] }；被更新的请求覆盖时返回 null */
-async function refreshOrderAdvice(open, stop, { force = false } = {}) {
-  const requestId = ++orderAdviceRequestId;
-  const excludeId = String(editingStrategyId ?? '');
-  const startAt = getTrendStartAtForAdvice();
-  const [historyResult, marketResult] = await Promise.allSettled([
-    fetchOrderAdviceHistory({ force }),
-    getOrderGateMarket(startAt, { force }),
-  ]);
-  if (historyResult.status === 'rejected') {
-    logSave('warn', '开单评测：历史单据获取失败', { message: historyResult.reason?.message || String(historyResult.reason) });
-  }
-  if (marketResult.status === 'rejected') {
-    logSave('warn', '开单评测：OKX 行情获取失败', { message: marketResult.reason?.message || String(marketResult.reason) });
-  }
-  if (requestId !== orderAdviceRequestId) return null;
-  const market = marketResult.status === 'fulfilled' ? marketResult.value : null;
-  const history = historyResult.status === 'fulfilled' ? historyResult.value : null;
-  const gateItems = buildOrderGateItems({ open, stop, market });
-  setRemarkAdviceText(buildOrderAdviceText({
-    open,
-    stop,
-    history,
-    startAt,
-    excludeId,
-    gateItems,
-  }));
-  return { lossStreak: countLossStreak(history, startAt, excludeId) };
-}
-
-function getStrategyDescription(scope = getFrontFormScope()) {
-  const normalized = scope === 'assist' ? scope : 'trend';
-  if (normalized === 'trend') {
-    const remarkEl = document.getElementById('remark-input');
-    return String(remarkEl?.value ?? editingStrategyPreserve?.description ?? '').trim();
-  }
+function getStrategyDescription() {
   if (editingStrategyId && editingStrategyPreserve) {
     return String(editingStrategyPreserve.description ?? '').trim();
   }
@@ -3798,12 +3374,9 @@ function populateTrendFormFromRow(row) {
   const nameEl = document.getElementById('name-input');
   const openEl = document.getElementById('open-price-input');
   const stopEl = document.getElementById('stop-price-input');
-  const remarkEl = document.getElementById('remark-input');
   if (nameEl) nameEl.value = String(row?.strategyName ?? '').trim() || DEFAULT_STRATEGY_NAME;
   if (openEl) openEl.value = String(row?.inputPrice ?? '').trim();
   if (stopEl) stopEl.value = String(row?.inputStopLoss ?? '').trim();
-  if (remarkEl) remarkEl.value = String(row?.description ?? '').trim();
-  syncRemarkInputHeight();
   setFrontTimeframeMode(row?.timeframe || getConfiguredDefaultTimeframe(), { refresh: false, scope: 'trend', allowHistorical: true });
   const startSlot = getStartSlotValueFromRow(row);
   setStartTimeUserPicked(true, 'trend');
@@ -3903,7 +3476,6 @@ function startEditStrategy(row, { focusId = '' } = {}) {
 function clearStrategyState() {
   currentStrategyCopyText = '';
   currentStrategyRecord = null;
-  clearOrderAdvice();
 }
 
 function setStrategyState(strategy) {
@@ -3937,51 +3509,6 @@ function getTimeframeTagHtml(timeframe) {
 function formatStrategyCardTitle(name) {
   const base = String(name || '未命名').trim() || '未命名';
   return /[A-Z]/.test(base) ? base.toLowerCase() : base;
-}
-
-function splitOrderAdviceBlock(description) {
-  const lines = String(description ?? '').split('\n');
-  const advice = [];
-  const rest = [];
-  let inAdvice = false;
-  lines.forEach((line) => {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('开单评测：')) {
-      inAdvice = true;
-      advice.push(line);
-      return;
-    }
-    if (inAdvice && ORDER_ADVICE_TAG_RE.test(trimmed)) {
-      if (!trimmed.startsWith('【确认】')) advice.push(line);
-      return;
-    }
-    inAdvice = false;
-    rest.push(line);
-  });
-  return { advice: advice.join('\n').trim(), rest: rest.join('\n').trim() };
-}
-
-function renderAdminDescriptionHtml(description) {
-  const text = String(description ?? '').trim();
-  if (!text) return '';
-  const { advice, rest } = splitOrderAdviceBlock(text);
-  if (!advice) {
-    return [
-      `<div class="admin-item__desc" aria-label="备注：${escapeHtml(text)}">`,
-      `<p class="admin-item__desc-text">${escapeHtml(text)}</p>`,
-      '</div>',
-    ].join('');
-  }
-  const summary = advice.split('\n')[0].trim();
-  return [
-    '<div class="admin-item__desc">',
-    '<button type="button" class="admin-item__advice" aria-expanded="false">',
-    `<span class="admin-item__advice-summary">${escapeHtml(summary)}</span>`,
-    `<span class="admin-item__advice-detail" hidden>${escapeHtml(advice)}</span>`,
-    '</button>',
-    rest ? `<p class="admin-item__desc-text">${escapeHtml(rest)}</p>` : '',
-    '</div>',
-  ].join('');
 }
 
 function formatAdminCardTitlePlain(name) {
@@ -4188,49 +3715,6 @@ function buildDoubleStopLossLabel(entryPrice, stopLoss, decimalPlaces = 0) {
   if (doubled == null) return null;
   const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
   return formatTrimmedFixedDecimals(doubled, decimals);
-}
-
-function buildAdminPlanOrderDisplay(row) {
-  const core = getTrendCorePrice(row);
-  const stop = getTrendStopPrice(row);
-  const capital = Number(getAdminTierFixedOpenCost(row));
-  const decimalPlaces = getAdminPriceDecimalPlacesFromRow(row);
-  if (core == null || stop == null || core === stop || !(capital > 0)) return null;
-  const trendSide = getTrendPositionSide(row);
-  const side = trendSide === 'short' ? 'long' : 'short';
-  const price = stop;
-  const planStop = core;
-  const qtyRaw = calcQuantityByRisk(capital * PLAN_ORDER_CAPITAL_FACTOR, price, planStop);
-  const tp = calcTakeProfit(price, planStop, PLAN_ORDER_TAKE_PROFIT_R);
-  if (qtyRaw == null || !(qtyRaw > 0) || tp == null) return null;
-  return {
-    side,
-    price: formatAdminPriceFromValue(price, decimalPlaces) || formatTrimmedFixedDecimals(price, decimalPlaces),
-    quantity: formatQuantity(qtyRaw),
-    takeProfit: formatAdminPriceFromValue(tp, decimalPlaces) || formatTrimmedFixedDecimals(tp, decimalPlaces),
-    stopLoss: formatAdminPriceFromValue(planStop, decimalPlaces) || formatTrimmedFixedDecimals(planStop, decimalPlaces),
-  };
-}
-
-function renderAdminPlanOrderGridHtml(plan, title) {
-  return [
-    `<p class="admin-item__plan-title">${escapeHtml(title)}</p>`,
-    `<div class="admin-item__plan-order" aria-label="${escapeHtml(title)}">`,
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '价格', plan.price, `${title}价格`),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantity, `${title}数量`),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfit, `${title}止盈`),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLoss, `${title}止损`),
-    '</div>',
-  ].join('');
-}
-
-function renderAdminPlanOrderHtml(plan) {
-  if (!plan) return '';
-  return [
-    '<div class="admin-item__plan-group" aria-label="计划委托">',
-    renderAdminPlanOrderGridHtml(plan, '止损反开'),
-    '</div>',
-  ].join('');
 }
 
 function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabel, stopLossLabel, {
@@ -5223,11 +4707,6 @@ function generate() {
   }
   const strategy = buildStrategy(open, stop, startTime, startTimeLabel, openCost, priceDecimals, tradeMode);
   setStrategyState(strategy);
-  refreshOrderAdvice(open, stop).then((advice) => {
-    if (errEl && advice?.lossStreak >= ORDER_ADVICE_RULES.lossStreakPause) {
-      errEl.textContent = `提醒：连续亏损 ${advice.lossStreak} 单，重新分析调整交易系统`;
-    }
-  });
   logSave('info', '策略已生成，可保存', {
     strategyName: strategy.record?.strategyName,
     hasCopyText: Boolean(strategy.copyText),
@@ -5285,13 +4764,6 @@ if (nameInput) {
   nameInput.addEventListener('input', autoGenerateIfReady);
   nameInput.addEventListener('keydown', onEnter);
 }
-const remarkInput = document.getElementById('remark-input');
-if (remarkInput) {
-  remarkInput.addEventListener('input', syncRemarkInputHeight);
-  window.addEventListener('resize', syncRemarkInputHeight);
-  syncRemarkInputHeight();
-}
-
 function resetFrontPage() {
   closeMobileTimePicker();
   setStartTimeUserPicked(false, 'trend');
@@ -5301,9 +4773,6 @@ function resetFrontPage() {
   if (openInput) openInput.value = '';
   if (stopInput) stopInput.value = '';
   if (nameInput) nameInput.value = DEFAULT_STRATEGY_NAME;
-  const remarkEl = document.getElementById('remark-input');
-  if (remarkEl) remarkEl.value = '';
-  syncRemarkInputHeight();
   const errEl = document.getElementById('error');
   if (errEl) errEl.textContent = '';
   clearStrategyState();
@@ -5350,7 +4819,7 @@ function buildAssistStrategy(from, to, openCostTotal, priceDecimalPlaces) {
   const openCostMultiplier = OPEN_COST_MULTIPLIER_DEFAULT;
   const openCost = openCostTotal / DEFAULT_TIER_COUNT;
 
-  const description = getStrategyDescription('assist');
+  const description = getStrategyDescription();
   const fromLabel = formatTrimmedFixedDecimals(from, priceDecimalPlaces);
   const copyText = [
     formatAssistStrategyTitle(name),
@@ -6012,7 +5481,6 @@ function resetAdminPageState() {
   selectedStrategyIds.clear();
   visibleAdminStrategyIds = [];
   isDeletingStrategies = false;
-  updatingAdminViewModeIds.clear();
   renderAdminControls();
   updateAdminSelectionControls();
 }
@@ -6022,7 +5490,6 @@ let isDeletingStrategies = false;
 let isAdminSelectionMode = false;
 let visibleAdminStrategyIds = [];
 let latestAdminRows = [];
-let updatingAdminViewModeIds = new Set();
 let expandedCounterTrendIds = new Set();
 
 function getVisibleAdminStrategyIds() {
@@ -6458,7 +5925,6 @@ async function renderAdminList() {
     selectedStrategyIds.clear();
     visibleAdminStrategyIds = [];
     latestAdminRows = [];
-    updatingAdminViewModeIds.clear();
     listEl.innerHTML = `<div class="admin-sync-error">${escapeHtml(String(err?.message || '同步失败'))}</div>`;
     updateAdminSelectionControls();
     return;
@@ -6475,36 +5941,10 @@ function getAdminCurrentModeTagHtml(row) {
   if (type !== 'trend') return '';
   const id = String(row?.id ?? '').trim();
   if (!id) return '';
-  const syncing = updatingAdminViewModeIds.has(id);
-  const isPlan = isAdminPlanOrderView(row);
   const isCounter = isAdminCounterTrendView(row);
-  const canCycle = (isPlan || isCounter || (ADMIN_COUNTER_TREND_MODE_ENABLED && canShowCounterTrend(row)) || canShowPlanOrder(row)) && !syncing;
-  const label = isPlan ? '计划委托' : (isCounter ? '趋势力预测' : '趋势立项');
-  const mod = isPlan ? 'plan' : (isCounter ? 'counter' : 'trend');
-  if (!canCycle) {
-    return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
-  }
-  return [
-    '<button type="button"',
-    ` class="admin-mode-tag admin-mode-tag--${mod} is-clickable${syncing ? ' is-syncing' : ''}"`,
-    ` data-admin-mode-cycle data-id="${escapeHtml(id)}"`,
-    ` aria-label="点击切换模式，当前${label}"`,
-    ' title="点击切换模式"',
-    '>',
-    label,
-    '</button>',
-  ].join('');
-}
-
-
-function getNextCycledViewMode(row) {
-  if (isAdminPlanOrderView(row)) return STRATEGY_VIEW_MODE_TREND;
-  if (isAdminCounterTrendView(row)) {
-    return canShowPlanOrder(row) ? STRATEGY_VIEW_MODE_PLAN : STRATEGY_VIEW_MODE_TREND;
-  }
-  if (ADMIN_COUNTER_TREND_MODE_ENABLED && canShowCounterTrend(row)) return STRATEGY_VIEW_MODE_COUNTER;
-  if (canShowPlanOrder(row)) return STRATEGY_VIEW_MODE_PLAN;
-  return null;
+  const label = isCounter ? '趋势力预测' : '趋势立项';
+  const mod = isCounter ? 'counter' : 'trend';
+  return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
 }
 
 function buildAdminListItemHtml(row) {
@@ -6513,15 +5953,11 @@ function buildAdminListItemHtml(row) {
   const sideRaw = String(row?.positionSide ?? '').trim();
   const nameRaw = String(row?.strategyName ?? '').trim();
   const visibleName = getAdminVisibleStrategyName(nameRaw);
-  const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
-  const planOrder = showPlanOrder ? buildAdminPlanOrderDisplay(row) : null;
-  const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
+  const showCounterTrend = Boolean(rawId && isAdminCounterTrendView(row));
   const showTierAssistView = Boolean(rawId && isAdminTierAssistView(row));
   const linkedTier = showTierAssistView ? buildLinkedTierAssistDisplay(row) : null;
   const baseSideMod = getPositionSideMod(sideRaw);
-  const sideMod = planOrder
-    ? getPositionSideMod(planOrder.side)
-    : (linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod);
+  const sideMod = linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod;
   const strategyType = getAdminStrategyTypeInfo(row);
   const isAssistStrategy = strategyType.type === 'assist';
   const isTierAssistStrategy = strategyType.type === 'tier_assist';
@@ -6603,7 +6039,6 @@ function buildAdminListItemHtml(row) {
   const isChaseTrend = Boolean(
     isChaseStrategyRow(row)
     && strategyType.type === 'trend'
-    && !showPlanOrder
     && !showTierAssistView
     && !isAssistLikeStrategy
     && !isTierAssistStrategy,
@@ -6627,9 +6062,7 @@ function buildAdminListItemHtml(row) {
   const doubleStopLabel = isDoubleStopLoss
     ? buildDoubleStopLossLabel(stopRefEntry, stopRefPrice, priceDecimalPlaces)
     : null;
-  const tableBodyHtml = showPlanOrder
-    ? renderAdminPlanOrderHtml(planOrder)
-    : [
+  const tableBodyHtml = [
       renderAdminConcessionsHtml(concessions, stopLabel, {
         priceDecimalPlaces,
         assistLabels: isAssistLikeStrategy,
@@ -6732,7 +6165,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${showPlanOrder ? ' admin-item--plan-order' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${visibleName ? ` data-strategy-name="${escapeHtml(visibleName)}"` : ''}>`,
+    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${visibleName ? ` data-strategy-name="${escapeHtml(visibleName)}"` : ''}>`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -6742,15 +6175,6 @@ function buildAdminListItemHtml(row) {
     '</header>',
     '<div class="admin-item__table">',
     tableBodyHtml,
-    renderAdminDescriptionHtml(
-      isDemo
-        ? stripOrderAdviceText(row?.description)
-        : (
-          isTierAssistStrategy
-            ? stripTierAssistMetaDescription(row?.description)
-            : row?.description
-        ),
-    ),
     isTierAssistStrategy
       ? ''
       : (() => {
@@ -8236,7 +7660,6 @@ function setPage(mode, options = {}) {
       updateHeaderClearButton();
     }
     syncFrontTimeframeSwitch('trend');
-    syncRemarkInputHeight();
   }
 
   syncAdminCountdownTimer();
@@ -8317,15 +7740,7 @@ async function copyStrategyOutput() {
       flashCopyStrategyBtn(btn, '保存失败');
       return;
     }
-    const adviceOpen = Number(currentStrategyRecord.inputPrice);
-    const adviceStop = Number(currentStrategyRecord.inputStopLoss);
     const isEditing = Boolean(editingStrategyId);
-    if (adviceOpen > 0 && adviceStop > 0) {
-      const advice = await refreshOrderAdvice(adviceOpen, adviceStop, { force: true });
-      if (advice?.lossStreak >= ORDER_ADVICE_RULES.lossStreakPause) {
-        logSave('info', '连续亏损达到提示阈值', { lossStreak: advice.lossStreak });
-      }
-    }
     const record = enrichStrategyRecordForSubmit({
       ...currentStrategyRecord,
       strategyName: name,
@@ -8711,19 +8126,6 @@ if (adminListEl) {
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (!target) return;
 
-    const adviceBtn = target.closest('.admin-item__advice');
-    if (adviceBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      const expanded = adviceBtn.getAttribute('aria-expanded') === 'true';
-      const detail = adviceBtn.querySelector('.admin-item__advice-detail');
-      const summary = adviceBtn.querySelector('.admin-item__advice-summary');
-      adviceBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-      if (detail) detail.hidden = expanded;
-      if (summary) summary.hidden = !expanded;
-      return;
-    }
-
     const copyBtn = target.closest('.admin-copy-value, .admin-time-status__value[data-copy-text]');
     if (copyBtn) {
       e.preventDefault();
@@ -8750,23 +8152,6 @@ if (adminListEl) {
       const row = latestAdminRows.find((item) => String(item?.id ?? '').trim() === id);
       const displayId = String(editBtn.closest('.admin-item')?.getAttribute('data-id') ?? id).trim();
       if (row) startEditStrategy(row, { focusId: displayId });
-      return;
-    }
-
-    const modeCycleBtn = target.closest('[data-admin-mode-cycle]');
-    if (modeCycleBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      const id = String(modeCycleBtn.getAttribute('data-id') ?? '').trim();
-      if (!id || modeCycleBtn.disabled) return;
-      const row = latestAdminRows.find((item) => String(item?.id ?? '').trim() === id);
-      if (!row) return;
-      const nextMode = getNextCycledViewMode(row);
-      if (!nextMode) {
-        showToast('当前单据无法切换模式');
-        return;
-      }
-      setAdminStrategyViewMode(id, row, nextMode);
       return;
     }
 
