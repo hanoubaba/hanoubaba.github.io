@@ -320,38 +320,33 @@ const CONCESSION_RATES_BASIC = [
   { rate: -0.2, display: true, costShare: 1 / 3 },
 ];
 /**
- * 追模式做空档位：20% / -20% / -50%
- * 本金按 1/2、1/4、1/8 逐级递减
+ * 追模式档位：50% / 20% / 00% / -20% / -50%
+ * 可用本金五档均分
  */
-const CHASE_SHORT_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 1 / 2 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
+const CHASE_TIER_DEFS = [
+  { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 5 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 5 },
+  { id: 'p00', rate: 0, label: '00%', capitalFactor: 1 / 5 },
+  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 5 },
+  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 5 },
 ];
-/**
- * 追模式做多档位：20% / -20% / -50%
- * 本金按 1/2、1/4、1/8 逐级递减
- */
-const CHASE_LONG_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 1 / 2 },
-  { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 4 },
-  { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 8 },
-];
+const CHASE_SHORT_TIER_DEFS = CHASE_TIER_DEFS;
+const CHASE_LONG_TIER_DEFS = CHASE_TIER_DEFS;
 /** 上一版追模式三档 50% / 20% / -20% 均分，仅用于已保存单据的展示 */
 const PREVIOUS_CHASE_TIER_DEFS = [
   { id: 'p50', rate: 0.5, label: '50%', capitalFactor: 1 / 3 },
-  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 1 / 3 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 1 / 3 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 1 / 3 },
 ];
 const PREVIOUS_CHASE_TIER_RATES = [-0.2, 0.2, 0.5];
-/** 更早的追模式三档 6:3:1。价位与现行相同，展示时按单据时间区分 */
+/** 更早的追模式三档 6:3:1。价位与当时档位相同，展示时按单据时间区分 */
 const LEGACY_CHASE_TIER_DEFS = [
-  { id: 'p20', rate: 0.2, label: '市价', capitalFactor: 6 / 10 },
+  { id: 'p20', rate: 0.2, label: '20%', capitalFactor: 6 / 10 },
   { id: 'm20', rate: -0.2, label: '-20%', capitalFactor: 3 / 10 },
   { id: 'm50', rate: -0.5, label: '-50%', capitalFactor: 1 / 10 },
 ];
 const LEGACY_CHASE_TIER_RATES = [-0.5, -0.2, 0.2];
-/** 现行 20% / -20% / -50%、比例 1/2 1/4 1/8 的启用时刻 */
+/** 旧三档比例的启用时刻，仅用于识别历史单据 */
 const CHASE_TIER_RATIO_SWITCH_AT = Date.parse('2026-12-28T15:39:00+08:00');
 /** 做空：止盈小 1.5R，止盈大 2.5R */
 const CHASE_SHORT_TAKE_PROFIT_SMALL_R = 1.5;
@@ -366,6 +361,7 @@ const STOP_LOSS_COPY_CUSHION_RATE = 0.02;
 /** 双倍止损：仅放大后台展示的止损空间，档位价格、数量、止盈仍按原止损计算 */
 const DOUBLE_STOP_LOSS_MULTIPLE = 2;
 const DOUBLE_STOP_LOSS_STORAGE_KEY = 'ok_double_stop_loss';
+let doubleStopLossColumnAvailable = true;
 let isDoubleStopLoss = false;
 
 function resolveChaseSide(sideOrRow) {
@@ -377,19 +373,19 @@ function resolveChaseSide(sideOrRow) {
   return side === 'short' ? 'short' : 'long';
 }
 
-function getChaseTierDefsBySide(sideOrRow) {
-  return resolveChaseSide(sideOrRow) === 'short'
-    ? CHASE_SHORT_TIER_DEFS
-    : CHASE_LONG_TIER_DEFS;
+function getChaseTierDefsBySide(_sideOrRow) {
+  return CHASE_TIER_DEFS;
 }
 
-/** 档位资金：优先用定义里的 capitalFactor；否则按顺序 1/2、1/4、1/8、1/16… */
+/** 档位资金：优先用定义里的 capitalFactor；否则按档位数均分 */
 function withChaseCapitalFactors(defs) {
-  return (Array.isArray(defs) ? defs : []).map((tier, index) => {
+  const list = Array.isArray(defs) ? defs : [];
+  const equalShare = list.length > 0 ? 1 / list.length : 1;
+  return list.map((tier) => {
     const explicit = Number(tier?.capitalFactor);
     const capitalFactor = Number.isFinite(explicit) && explicit > 0
       ? explicit
-      : 1 / (2 ** (index + 1));
+      : equalShare;
     return { ...tier, capitalFactor };
   });
 }
@@ -438,27 +434,17 @@ function isLegacyChaseRatioRow(row) {
 }
 
 function getChaseDisplayTierDefs(sideOrRow = null) {
-  if (sideOrRow && typeof sideOrRow === 'object') {
-    const saved = buildAdminConcessionsForRow(sideOrRow);
-    if (
-      isLegacyChaseConcessionSet(saved)
-      && isLegacyChaseRatioRow(sideOrRow)
-      && !isPreviousChaseConcessionSet(saved)
-    ) {
-      return LEGACY_CHASE_TIER_DEFS;
-    }
-  }
   return getChaseTierDefsBySide(sideOrRow);
 }
 
-/** 档位在做多/做空定义中的序号；用于保持 1/2 → 1/4 → 1/8 → 1/16 顺序 */
+/** 档位在定义中的序号；展示顺序为 50% → 20% → 00% → -20% → -50% */
 function getChaseTierOrderIndex(rate, sideOrRow = null) {
   const defs = getChaseDisplayTierDefs(sideOrRow);
   const idx = defs.findIndex((tier) => Math.abs(Number(tier.rate) - Number(rate)) < 1e-9);
   return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
 }
 
-/** 追模式：做多 / 做空各自固定档位（本金 1/2、1/4、1/8） */
+/** 追模式：五档固定，可用本金均分 */
 function getChaseConcessionRates(sideOrRow = null) {
   return withChaseCapitalFactors(getChaseTierDefsBySide(sideOrRow)).map((tier) => {
     const capitalFactor = Number(tier.capitalFactor);
@@ -471,7 +457,7 @@ function getChaseConcessionRates(sideOrRow = null) {
   });
 }
 
-/** 追模式展示：按定义顺序（市价、-20%、-50%） */
+/** 追模式展示：按定义顺序（50%、20%、00%、-20%、-50%） */
 function sortChaseConcessionItemsByCapitalDesc(items, sideOrRow = null) {
   return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
     const ia = getChaseTierOrderIndex(a?.rate, sideOrRow);
@@ -488,7 +474,7 @@ const OPEN_COST_BASE = 100;
 const OPEN_COST_MULTIPLIER_MIN = 1;
 const OPEN_COST_MULTIPLIER_MAX = 10;
 const OPEN_COST_MULTIPLIER_DEFAULT = 3;
-/** 配置菜单单位本金：30 / 50 / 100，落库 unit_cost；每档本金 = 单位本金 × 倍数 */
+/** 配置菜单单位本金：30 / 50 / 100，落库 unit_cost；可用本金 = 单位本金 × 倍数，五档均分 */
 const UNIT_COST_OPTIONS = [30, 50, 100];
 const UNIT_COST_DEFAULT = 100;
 /** 倍数：1–10 的整数，步长 1；每档本金 = 单位本金 × 倍数 */
@@ -806,27 +792,41 @@ function syncDoubleStopLossUI() {
   toggle.setAttribute('aria-checked', isDoubleStopLoss ? 'true' : 'false');
 }
 
-function loadDoubleStopLoss() {
+function persistDoubleStopLossFallback(enabled) {
   try {
-    isDoubleStopLoss = localStorage.getItem(DOUBLE_STOP_LOSS_STORAGE_KEY) === '1';
-  } catch {
-    isDoubleStopLoss = false;
-  }
-  syncDoubleStopLossUI();
-  return isDoubleStopLoss;
-}
-
-function setDoubleStopLoss(enabled) {
-  isDoubleStopLoss = Boolean(enabled);
-  try {
-    localStorage.setItem(DOUBLE_STOP_LOSS_STORAGE_KEY, isDoubleStopLoss ? '1' : '0');
+    localStorage.setItem(DOUBLE_STOP_LOSS_STORAGE_KEY, enabled ? '1' : '0');
   } catch {
     // ignore
   }
+}
+
+function applyDoubleStopLossLocal(enabled) {
+  isDoubleStopLoss = Boolean(enabled);
+  persistDoubleStopLossFallback(isDoubleStopLoss);
   syncDoubleStopLossUI();
   // 立即刷新已渲染的列表，避免切回后台、数据返回前仍显示旧止损
   if (Array.isArray(latestAdminRows) && latestAdminRows.length) {
     renderAdminListItems();
+  }
+  return isDoubleStopLoss;
+}
+
+function loadDoubleStopLoss() {
+  try {
+    applyDoubleStopLossLocal(localStorage.getItem(DOUBLE_STOP_LOSS_STORAGE_KEY) === '1');
+  } catch {
+    applyDoubleStopLossLocal(false);
+  }
+  return isDoubleStopLoss;
+}
+
+async function setDoubleStopLoss(enabled) {
+  const next = Boolean(enabled);
+  applyDoubleStopLossLocal(next);
+  try {
+    await saveAppSettings({ double_stop_loss: next });
+  } catch {
+    // 本地已更新；后端失败时仍可本机使用
   }
   return isDoubleStopLoss;
 }
@@ -895,6 +895,7 @@ function getAppSettingsSnapshot() {
     kelly_ratio: getMultiplier(),
     default_timeframe: getConfiguredDefaultTimeframe(),
     developer_mode: Boolean(isDeveloperMode),
+    double_stop_loss: Boolean(isDoubleStopLoss),
   };
 }
 
@@ -903,6 +904,7 @@ function buildAppSettingsSelectFields() {
   if (kellyRatioColumnAvailable) fields.push('kelly_ratio');
   if (defaultTimeframeColumnAvailable) fields.push('default_timeframe');
   if (developerModeColumnAvailable) fields.push('developer_mode');
+  if (doubleStopLossColumnAvailable) fields.push('double_stop_loss');
   return fields.join(',');
 }
 
@@ -918,6 +920,10 @@ function markMissingSettingsColumn(errorText) {
   }
   if (developerModeColumnAvailable && isMissingSettingsColumnError(errorText, 'developer_mode')) {
     developerModeColumnAvailable = false;
+    changed = true;
+  }
+  if (doubleStopLossColumnAvailable && isMissingSettingsColumnError(errorText, 'double_stop_loss')) {
+    doubleStopLossColumnAvailable = false;
     changed = true;
   }
   return changed;
@@ -957,6 +963,11 @@ async function fetchAppSettings() {
   } else {
     loadDeveloperMode();
   }
+  if (doubleStopLossColumnAvailable && row?.double_stop_loss != null) {
+    applyDoubleStopLossLocal(Boolean(row.double_stop_loss));
+  } else {
+    loadDoubleStopLoss();
+  }
   restoreConfigForm();
   return getAdminTierFixedOpenCost();
 }
@@ -990,6 +1001,14 @@ async function saveAppSettings(patch = {}) {
     if (developerModeColumnAvailable) payload.developer_mode = enabled;
     else {
       applyDeveloperModeLocal(enabled);
+      localOnlyApplied = true;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'double_stop_loss')) {
+    const enabled = Boolean(patch.double_stop_loss);
+    if (doubleStopLossColumnAvailable) payload.double_stop_loss = enabled;
+    else {
+      applyDoubleStopLossLocal(enabled);
       localOnlyApplied = true;
     }
   }
@@ -1040,6 +1059,10 @@ async function saveAppSettings(patch = {}) {
         if (developerModeColumnAvailable) retryPatch.developer_mode = payload.developer_mode;
         else applyDeveloperModeLocal(payload.developer_mode);
       }
+      if (payload.double_stop_loss != null) {
+        if (doubleStopLossColumnAvailable) retryPatch.double_stop_loss = payload.double_stop_loss;
+        else applyDoubleStopLossLocal(payload.double_stop_loss);
+      }
       if (Object.keys(retryPatch).length) await saveAppSettings(retryPatch);
       return getAppSettingsSnapshot();
     }
@@ -1055,6 +1078,9 @@ async function saveAppSettings(patch = {}) {
   }
   if (payload.developer_mode != null) {
     applyDeveloperModeLocal(payload.developer_mode);
+  }
+  if (payload.double_stop_loss != null) {
+    applyDoubleStopLossLocal(payload.double_stop_loss);
   }
   return getAppSettingsSnapshot();
 }
@@ -1331,14 +1357,7 @@ function buildAdminDisplayConcessions(row) {
     chaseSideOrRow: row,
   };
   if (isCurrentTrendConcessionSet(savedConcessions, row?.timeframe, row)) {
-    const useLegacyRatio = isChaseStrategyRow(row) && isLegacyChaseRatioRow(row);
-    return applyAdminFixedTierQuantities(savedConcessions, stopLoss, {
-      ...options,
-      chaseLegacy: useLegacyRatio,
-    });
-  }
-  if (isChaseStrategyRow(row) && isLegacyChaseConcessionSet(savedConcessions)) {
-    return applyAdminFixedTierQuantities(savedConcessions, stopLoss, { ...options, chaseLegacy: true });
+    return applyAdminFixedTierQuantities(savedConcessions, stopLoss, options);
   }
   const rebuilt = buildUnifiedConcessionsForRow(row);
   if (rebuilt) return rebuilt;
@@ -1864,7 +1883,10 @@ const METHODOLOGY_SECTIONS = [
   {
     title: '大道至简',
     items: [
-      '认准方向，坚定信念，排除万难，坚持到底'
+      '认准方向，坚定信念，排除万难，坚持到底',
+      '交易是最好的工作，照出一个人的贪嗔痴。',
+      '一次性策略，简化操作不做第二次。',
+      '必须策略完备，任何的缺陷都有可能成为突破口。(比如不设止损，不设止盈，仓位比例，恶意插针无效止损)'
     ],
   },
   {
@@ -2336,18 +2358,19 @@ const AI_ANALYSIS_SECTIONS = [
   {
     title: '2、当前策略规则（回测依据）',
     items: [
-      '入场周期：15分钟。日线定方向（EMA21 与 MA25 交叉），不管4小时方向。',
-      '日线方向：EMA21 与 MA25 和开单方向一致。',
-      '时间间隔：与其他单据开始时间间隔 ≥10 小时。',
-      '开单环境暂不作为开单条件。',
-      '信号：15分钟 MA7 / EMA21 / MA25 三线交叉同向。',
-      '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多）。',
-      '三档挂单：20% / -20% / -50%，本金按 1/2、1/4、1/8 逐级递减，按风险计算数量。',
-      '观测前 2 小时：一档都没成交时，按 20% 档的数量市价进场；其余档位继续挂到 12 小时。',
-      '出场：止盈 / 止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。',
-      '周期节点：单据有效期 12 小时（原 10 小时）。回测挂单有效期 10h→12h 几乎无差别（+34.2R → +33.7R）；但成交后提前到 10 小时平仓会降到 +30.8R，持有满 12 小时更好。',
-      '开单过滤：空间（核心到止损）≥0.7%。',
-      '现行口径：三档 20% / -20% / -50%，本金 1/2、1/4、1/8，止盈 2.5R 或 12 小时，保留日线方向、空间、10 小时开单间隔、市价兜底。开单环境暂不使用。',
+      '后续回测按本节规则执行。下面第 3 至第 6 节仍是旧口径下的历史结论。',
+      '入场周期：15分钟。日线定方向，不管4小时方向。',
+      '日线方向：按照以往日线顺势方向。沿用最近一次已收盘日线 MA7 / EMA21 / MA25 三线交叉方向；EMA21 与 MA25 先交叉也不改方向，直到新的日线三线交叉改变方向再变向。只用已收盘日线。',
+      '信号：15分钟 MA7 / EMA21 / MA25 三线交叉，4个单位以内完成，且与当前日线方向一致。',
+      '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多），不含信号当根。',
+      '时间间隔：与上一张开单开始时间间隔 ≥10 小时。同时只做一单。',
+      '开单环境暂不作为开单条件。空间不设 ≥0.7% 限制。',
+      '五档挂单：50% / 20% / 00% / -20% / -50%，可用本金五档均分。价格和数量仍按原止损计算。',
+      '严格按照时间和点位：信号出现后按原定开始时间、核心点位、止损点位和五档价格挂单。挂单有效期 12 小时。',
+      '挂不上不硬挂：12 小时内一档都没成交就踏空，不改市价进场。',
+      '双倍止损：实际止损价 = 核心点位 + 2 ×（原止损 − 核心点位）。档位价格、数量、止盈仍按原止损空间计算。',
+      '止盈：挂上 1 档或 2 档，按最大止盈 2.5R 离场；档位超过 2 个被挂上，直接按最小止盈 1.5R 离场。R 按原止损空间计算。',
+      '出场：止盈 / 双倍止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。同一根K线先止损后止盈。',
     ],
   },
   {
@@ -3934,7 +3957,7 @@ function buildConcessionItems(entryPrice, stopLoss, openCostTotal, decimalPlaces
     let tierOpenCost = share != null && share > 0
       ? resolveTierOpenCost(openCostTotal, share, fixedTierOpenCost)
       : null;
-    // 固定每档本金时，再按档位 capitalFactor 缩放（1/2、1/4、1/8、1/16）
+    // 固定可用本金时，再按档位 capitalFactor 均分
     if (
       tierOpenCost != null
       && Number.isFinite(Number(fixedTierOpenCost))
@@ -7913,8 +7936,12 @@ syncMultiplierUI();
 const doubleStopToggle = document.getElementById('double-stop-toggle');
 if (doubleStopToggle) {
   doubleStopToggle.addEventListener('click', () => {
-    const next = setDoubleStopLoss(!isDoubleStopLoss);
-    showToast(next ? '双倍止损已开启' : '双倍止损已关闭');
+    const next = !isDoubleStopLoss;
+    setDoubleStopLoss(next)
+      .then(() => {
+        showToast(next ? '双倍止损已开启' : '双倍止损已关闭');
+      })
+      .catch(() => {});
   });
 }
 loadDoubleStopLoss();

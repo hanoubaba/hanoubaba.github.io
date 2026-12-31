@@ -628,6 +628,7 @@ check (
 -- kelly_ratio：倍数，1–10 的整数，步长 1；每档本金 = 单位本金 × 倍数
 -- default_timeframe：前台时间维度默认（15m/1h/4h/8h/1d）
 -- developer_mode：开发者模式
+-- double_stop_loss：双倍止损开关，多端同步
 -- trend_force：旧版趋势力单选（兼容保留）
 -- chase_tiers：旧版追模式档位配置（前端已弃用；现按做多/做空固定档位）
 -- ------------------------------------------------------------
@@ -638,6 +639,7 @@ create table if not exists public.app_settings (
   kelly_ratio numeric not null default 1,
   default_timeframe text not null default '4h',
   developer_mode boolean not null default false,
+  double_stop_loss boolean not null default false,
   trend_force text not null default 'small',
   chase_tiers text not null default 'p20,m20,m50,m80',
   created_at timestamptz not null default now(),
@@ -659,6 +661,9 @@ add column if not exists default_timeframe text;
 
 alter table public.app_settings
 add column if not exists developer_mode boolean;
+
+alter table public.app_settings
+add column if not exists double_stop_loss boolean;
 
 alter table public.app_settings
 add column if not exists trend_force text;
@@ -688,6 +693,10 @@ set developer_mode = false
 where developer_mode is null;
 
 update public.app_settings
+set double_stop_loss = false
+where double_stop_loss is null;
+
+update public.app_settings
 set trend_force = 'small'
 where trend_force is null or trend_force not in ('small', 'medium', 'large');
 
@@ -713,6 +722,9 @@ alter table public.app_settings
 alter column developer_mode set default false;
 
 alter table public.app_settings
+alter column double_stop_loss set default false;
+
+alter table public.app_settings
 alter column trend_force set default 'small';
 
 alter table public.app_settings
@@ -729,6 +741,9 @@ alter column default_timeframe set not null;
 
 alter table public.app_settings
 alter column developer_mode set not null;
+
+alter table public.app_settings
+alter column double_stop_loss set not null;
 
 alter table public.app_settings
 alter column trend_force set not null;
@@ -770,8 +785,8 @@ alter table public.app_settings
 add constraint app_settings_trend_force_check
 check (trend_force in ('small', 'medium', 'large'));
 
-insert into public.app_settings (id, unit_cost, kelly_ratio, default_timeframe, developer_mode, trend_force, chase_tiers)
-values ('default', 100, 1, '4h', false, 'small', 'p20,m20,m50,m80')
+insert into public.app_settings (id, unit_cost, kelly_ratio, default_timeframe, developer_mode, double_stop_loss, trend_force, chase_tiers)
+values ('default', 100, 1, '4h', false, false, 'small', 'p20,m20,m50,m80')
 on conflict (id) do nothing;
 
 drop trigger if exists app_settings_set_updated_at on public.app_settings;
