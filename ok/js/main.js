@@ -360,6 +360,8 @@ const REF_TAKE_PROFIT_R = 3;
 const STOP_LOSS_COPY_CUSHION_RATE = 0.02;
 /** 双倍止损：仅放大后台展示的止损空间，档位价格、数量、止盈仍按原止损计算 */
 const DOUBLE_STOP_LOSS_MULTIPLE = 2;
+/** 计划委托止损反开：止盈 2R，本金按配置可用本金（1R） */
+const STOP_REVERSE_TAKE_PROFIT_R = 2;
 const DOUBLE_STOP_LOSS_STORAGE_KEY = 'ok_double_stop_loss';
 let doubleStopLossColumnAvailable = true;
 let isDoubleStopLoss = false;
@@ -1886,7 +1888,8 @@ const METHODOLOGY_SECTIONS = [
       '认准方向，坚定信念，排除万难，坚持到底',
       '交易是最好的工作，照出一个人的贪嗔痴。',
       '一次性策略，简化操作不做第二次。',
-      '必须策略完备，任何的缺陷都有可能成为突破口。(比如不设止损，不设止盈，仓位比例，恶意插针无效止损)'
+      '必须策略完备，任何的缺陷都有可能成为突破口。(比如不设止损，不设止盈，仓位比例，恶意插针无效止损)',
+      '有效止损和止损反开强绑定。'
     ],
   },
   {
@@ -2369,6 +2372,7 @@ const AI_ANALYSIS_SECTIONS = [
       '严格按照时间和点位：信号出现后按原定开始时间、核心点位、止损点位和五档价格挂单。挂单有效期 12 小时。',
       '挂不上不硬挂：12 小时内一档都没成交就踏空，不改市价进场。',
       '双倍止损：实际止损价 = 核心点位 + 2 ×（原止损 − 核心点位）。档位价格、数量、止盈仍按原止损空间计算。',
+      '计划委托止损反开：起点 = 双倍止损，止损 = 原起点，可用本金 = 配置 1R，止盈 = 2R。原单做多则反开做空，原单做空则反开做多。',
       '止盈：挂上 1 档或 2 档，按最大止盈 2.5R 离场；档位超过 2 个被挂上，直接按最小止盈 1.5R 离场。R 按原止损空间计算。',
       '出场：止盈 / 双倍止损 / 首笔成交满 12 小时，到点无论盈亏都平仓。同一根K线先止损后止盈。',
     ],
@@ -3776,6 +3780,54 @@ function renderAdminTakeProfitStopHtml(takeProfitSmallLabel, takeProfitLargeLabe
     renderAdminTpSlBlock('admin-item__tp-sl-item--sl', stopLossTitle, slRaw, `${stopLossTitle}价格`, {
       copyText: slCopyRaw,
     }),
+    '</div>',
+  ].join('');
+}
+
+/**
+ * 计划委托止损反开：
+ * 起点 = 双倍止损；止损 = 原起点；数量按配置可用本金 1R；止盈 2R。
+ * 原单做多则反开做空，原单做空则反开做多。
+ */
+function buildStopReversePlan(row, decimalPlaces = 0) {
+  const entry = toNumber(row?.entryPrice);
+  const stop = toNumber(row?.stopLossPrice);
+  if (entry == null || stop == null || entry === stop) return null;
+  const reverseEntry = clampPriceAtZero(entry + (stop - entry) * DOUBLE_STOP_LOSS_MULTIPLE);
+  if (reverseEntry == null || reverseEntry === entry) return null;
+  const reverseStop = clampPriceAtZero(entry);
+  if (reverseStop == null || reverseStop === reverseEntry) return null;
+  const side = entry > stop ? 'short' : 'long';
+  const capital = getAdminTierFixedOpenCost(row);
+  const qty = calcQuantityByRisk(capital, reverseEntry, reverseStop);
+  const takeProfit = calcTakeProfit(reverseEntry, reverseStop, STOP_REVERSE_TAKE_PROFIT_R);
+  const decimals = Math.max(0, Math.min(20, Math.floor(Number(decimalPlaces) || 0)));
+  return {
+    side,
+    sideLabel: getPositionSideLabel(side) || (side === 'short' ? '空' : '多'),
+    entryLabel: formatTrimmedFixedDecimals(reverseEntry, decimals),
+    stopLabel: formatTrimmedFixedDecimals(reverseStop, decimals),
+    takeProfitLabel: takeProfit != null ? formatTrimmedFixedDecimals(takeProfit, decimals) : '—',
+    quantityLabel: qty != null && qty > 0 ? formatQuantity(qty) : '—',
+  };
+}
+
+function renderAdminStopReverseHtml(row, decimalPlaces = 0) {
+  const plan = buildStopReversePlan(row, decimalPlaces);
+  if (!plan) return '';
+  const sideMod = plan.side === 'short' ? 'short' : 'long';
+  return [
+    '<div class="admin-item__reverse" aria-label="计划委托止损反开">',
+    '<div class="admin-item__reverse-head">',
+    '<span class="admin-item__reverse-title">止损反开</span>',
+    `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="反开${escapeHtml(plan.sideLabel)}">反开${escapeHtml(plan.sideLabel)}</span>`,
+    '</div>',
+    '<div class="admin-item__reverse-grid">',
+    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '起点', plan.entryLabel, '反开起点'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '数量', plan.quantityLabel, '反开数量'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '止盈', plan.takeProfitLabel, '反开止盈'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '止损', plan.stopLabel, '反开止损'),
+    '</div>',
     '</div>',
   ].join('');
 }
@@ -6121,6 +6173,15 @@ function buildAdminListItemHtml(row) {
             doubleStopLabel != null ? DOUBLE_STOP_LOSS_MULTIPLE : 1,
           ),
         }),
+      // 游客、趋势力预测、趋势辅助不展示止损反开
+      (showCounterTrend
+        || guestReadOnly
+        || strategyType.type !== 'trend'
+        || showTierAssistView
+        || isAssistLikeStrategy
+        || isTierAssistStrategy)
+        ? ''
+        : renderAdminStopReverseHtml(row, priceDecimalPlaces),
     ].join('');
   const timeRange = showTimeMeta
     ? escapeHtml(formatAdminTimeRange(startAt, endAt))
