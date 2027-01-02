@@ -624,8 +624,8 @@ check (
 
 -- ------------------------------------------------------------
 -- 6. 应用设置（多端同步）
--- unit_cost：本金，正数；可用本金 = 本金 / 3
--- kelly_ratio：旧版倍数，前端已弃用，列保留兼容
+-- unit_cost：单位本金，仅 30 / 50 / 100；每档本金 = 单位本金 × 倍数
+-- kelly_ratio：倍数，1–10 的整数，步长 1；每档本金 = 单位本金 × 倍数
 -- default_timeframe：前台时间维度默认（15m/1h/4h/8h/1d）
 -- developer_mode：开发者模式
 -- double_stop_loss：双倍止损开关，多端同步
@@ -644,7 +644,7 @@ create table if not exists public.app_settings (
   chase_tiers text not null default 'p20,m20,m50,m80',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint app_settings_unit_cost_check check (unit_cost > 0),
+  constraint app_settings_unit_cost_check check (unit_cost in (30, 50, 100)),
   constraint app_settings_kelly_ratio_check check (kelly_ratio in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)),
   constraint app_settings_default_timeframe_check check (default_timeframe in ('15m', '1h', '4h', '8h', '1d')),
   constraint app_settings_trend_force_check check (trend_force in ('small', 'medium', 'large'))
@@ -672,8 +672,13 @@ alter table public.app_settings
 add column if not exists chase_tiers text;
 
 update public.app_settings
-set unit_cost = 100
-where unit_cost is null or unit_cost <= 0;
+set unit_cost = case
+  when unit_cost is null or unit_cost <= 0 then 100
+  when unit_cost < 40 then 30
+  when unit_cost < 75 then 50
+  else 100
+end
+where unit_cost is null or unit_cost not in (30, 50, 100);
 
 update public.app_settings
 set kelly_ratio = least(10, greatest(1, round(kelly_ratio)))
@@ -757,7 +762,7 @@ drop constraint if exists app_settings_unit_cost_check;
 
 alter table public.app_settings
 add constraint app_settings_unit_cost_check
-check (unit_cost > 0);
+check (unit_cost in (30, 50, 100));
 
 alter table public.app_settings
 drop constraint if exists app_settings_kelly_ratio_check;
