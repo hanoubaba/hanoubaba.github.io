@@ -476,35 +476,30 @@ const OPEN_COST_BASE = 100;
 const OPEN_COST_MULTIPLIER_MIN = 1;
 const OPEN_COST_MULTIPLIER_MAX = 10;
 const OPEN_COST_MULTIPLIER_DEFAULT = 3;
-/** 配置菜单单位本金：30 / 50 / 100，落库 unit_cost；可用本金 = 单位本金 × 倍数，五档均分 */
-const UNIT_COST_OPTIONS = [30, 50, 100];
+/** 配置菜单本金：输入框落库 unit_cost；可用本金 = 本金 / 3，五档均分 */
 const UNIT_COST_DEFAULT = 100;
-/** 倍数：1–10 的整数，步长 1；每档本金 = 单位本金 × 倍数 */
-const KELLY_RATIO_MIN = 1;
-const KELLY_RATIO_MAX = 10;
-const KELLY_RATIO_STEP = 1;
-const KELLY_RATIO_DEFAULT = 1;
-const KELLY_RATIO_STORAGE_KEY = 'ok_kelly_ratio';
+const UNIT_COST_STORAGE_KEY = 'ok_unit_cost';
+const AVAILABLE_CAPITAL_DIVISOR = 3;
 const DEVELOPER_MODE_STORAGE_KEY = 'ok_developer_mode';
 let cachedUnitCostInput = UNIT_COST_DEFAULT;
-let cachedKellyRatio = KELLY_RATIO_DEFAULT;
-let kellyRatioColumnAvailable = true;
+let unitCostSyncPending = false;
 let defaultTimeframeColumnAvailable = true;
 let developerModeColumnAvailable = true;
 let isDeveloperMode = false;
 
-function loadCachedKellyRatioFallback() {
+function loadCachedUnitCostFallback() {
   try {
-    const kelly = normalizeKellyRatio(localStorage.getItem(KELLY_RATIO_STORAGE_KEY));
-    if (kelly != null) cachedKellyRatio = kelly;
+    const raw = localStorage.getItem(UNIT_COST_STORAGE_KEY);
+    if (raw == null || String(raw).trim() === '') return;
+    cachedUnitCostInput = normalizeUnitCost(raw);
   } catch {
     // ignore
   }
 }
 
-function persistKellyRatioFallback(kelly) {
+function persistUnitCostFallback(unitCost) {
   try {
-    localStorage.setItem(KELLY_RATIO_STORAGE_KEY, String(kelly));
+    localStorage.setItem(UNIT_COST_STORAGE_KEY, String(unitCost));
   } catch {
     // ignore
   }
@@ -662,57 +657,66 @@ function getOpenCostTotal(multiplier = OPEN_COST_MULTIPLIER_DEFAULT) {
 }
 
 function normalizeUnitCost(value) {
-  const n = Number(value);
+  const n = Number(String(value ?? '').trim().replace(/,/g, ''));
   if (!Number.isFinite(n) || n <= 0) return UNIT_COST_DEFAULT;
-  if (UNIT_COST_OPTIONS.includes(n)) return n;
-  return UNIT_COST_OPTIONS.reduce((best, option) => (
-    Math.abs(option - n) <= Math.abs(best - n) ? option : best
-  ));
+  return n;
 }
 
 function getTotalCapital() {
   return normalizeUnitCost(cachedUnitCostInput);
 }
 
+/** 可用本金：配置本金除以 3 */
+function getAvailableCapital() {
+  return getTotalCapital() / AVAILABLE_CAPITAL_DIVISOR;
+}
+
+function formatUnitCostInput(value) {
+  const n = normalizeUnitCost(value);
+  return String(n);
+}
+
 function syncUnitCostUI() {
-  const selected = getTotalCapital();
-  document.querySelectorAll('[data-unit-cost]').forEach((btn) => {
-    const active = Number(btn.getAttribute('data-unit-cost')) === selected;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-  });
+  const input = document.getElementById('unit-cost-input');
+  if (!input) return;
+  if (document.activeElement === input) return;
+  input.value = formatUnitCostInput(getTotalCapital());
 }
 
 async function setUnitCost(value) {
   const next = normalizeUnitCost(value);
-  if (next === getTotalCapital()) return false;
+  if (next === getTotalCapital()) {
+    syncUnitCostUI();
+    return false;
+  }
   cachedUnitCostInput = next;
+  persistUnitCostFallback(next);
   syncUnitCostUI();
   if (typeof currentPage !== 'undefined' && currentPage === 'admin') {
     renderAdminListItems();
   }
   try {
     await saveAppSettings({ unit_cost: next });
+    unitCostSyncPending = false;
   } catch {
     // 本地已更新；后端失败时仍可本机使用
+    unitCostSyncPending = true;
   }
   return true;
 }
 
-function normalizeKellyRatio(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return KELLY_RATIO_DEFAULT;
-  const rounded = Math.round(n / KELLY_RATIO_STEP) * KELLY_RATIO_STEP;
-  return Math.min(KELLY_RATIO_MAX, Math.max(KELLY_RATIO_MIN, rounded));
-}
-
-function getMultiplier() {
-  return normalizeKellyRatio(cachedKellyRatio) ?? KELLY_RATIO_DEFAULT;
-}
-
-/** 展示用倍数：游客固定按 1 显示数量/本金 */
-function getDisplayMultiplier() {
-  return isGuestAccount() ? 1 : getMultiplier();
+async function commitUnitCostInput() {
+  const input = document.getElementById('unit-cost-input');
+  const raw = String(input?.value ?? '').trim().replace(/,/g, '');
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) {
+    showToast('本金需大于 0');
+    if (input) input.value = formatUnitCostInput(getTotalCapital());
+    return false;
+  }
+  const changed = await setUnitCost(n);
+  if (changed) showToast(`本金已设为 ${formatUnitCostInput(n)}`);
+  return changed;
 }
 
 /** name 以 2 结尾：后台单据本金翻倍 */
@@ -724,7 +728,7 @@ function shouldDoubleCapitalByName(rowOrName) {
 }
 
 function getAdminTierFixedOpenCost(rowOrName = null) {
-  const base = getTotalCapital() * getDisplayMultiplier();
+  const base = getAvailableCapital();
   return shouldDoubleCapitalByName(rowOrName) ? base * 2 : base;
 }
 
@@ -837,45 +841,8 @@ function restoreUnitCostInput() {
   syncUnitCostUI();
 }
 
-function syncMultiplierUI() {
-  const value = getMultiplier();
-  const label = document.getElementById('multiplier-value');
-  if (label) label.textContent = String(value);
-  const dec = document.getElementById('multiplier-dec');
-  const inc = document.getElementById('multiplier-inc');
-  if (dec) dec.disabled = value <= KELLY_RATIO_MIN;
-  if (inc) inc.disabled = value >= KELLY_RATIO_MAX;
-}
-
-function restoreMultiplierInput() {
-  syncMultiplierUI();
-}
-
-async function setMultiplier(value) {
-  const next = normalizeKellyRatio(value);
-  if (next === getMultiplier()) return false;
-  cachedKellyRatio = next;
-  syncMultiplierUI();
-  if (typeof currentPage !== 'undefined' && currentPage === 'admin') {
-    renderAdminListItems();
-  }
-  try {
-    await saveAppSettings({ kelly_ratio: next });
-  } catch {
-    // 本地已更新；后端失败时仍可本机使用
-  }
-  return true;
-}
-
-async function stepMultiplier(delta) {
-  const next = getMultiplier() + delta * KELLY_RATIO_STEP;
-  if (next < KELLY_RATIO_MIN || next > KELLY_RATIO_MAX) return false;
-  return setMultiplier(next);
-}
-
 function restoreConfigForm() {
   restoreUnitCostInput();
-  restoreMultiplierInput();
   syncDoubleStopLossUI();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
@@ -887,14 +854,9 @@ function isMissingSettingsColumnError(errorText, columnName) {
     && /(column|schema cache|could not find|not found)/i.test(text);
 }
 
-function isMissingKellyRatioColumnError(errorText) {
-  return isMissingSettingsColumnError(errorText, 'kelly_ratio');
-}
-
 function getAppSettingsSnapshot() {
   return {
     unit_cost: getTotalCapital(),
-    kelly_ratio: getMultiplier(),
     default_timeframe: getConfiguredDefaultTimeframe(),
     developer_mode: Boolean(isDeveloperMode),
     double_stop_loss: Boolean(isDoubleStopLoss),
@@ -903,7 +865,6 @@ function getAppSettingsSnapshot() {
 
 function buildAppSettingsSelectFields() {
   const fields = ['unit_cost'];
-  if (kellyRatioColumnAvailable) fields.push('kelly_ratio');
   if (defaultTimeframeColumnAvailable) fields.push('default_timeframe');
   if (developerModeColumnAvailable) fields.push('developer_mode');
   if (doubleStopLossColumnAvailable) fields.push('double_stop_loss');
@@ -912,10 +873,6 @@ function buildAppSettingsSelectFields() {
 
 function markMissingSettingsColumn(errorText) {
   let changed = false;
-  if (kellyRatioColumnAvailable && isMissingKellyRatioColumnError(errorText)) {
-    kellyRatioColumnAvailable = false;
-    changed = true;
-  }
   if (defaultTimeframeColumnAvailable && isMissingSettingsColumnError(errorText, 'default_timeframe')) {
     defaultTimeframeColumnAvailable = false;
     changed = true;
@@ -943,17 +900,11 @@ async function fetchAppSettings() {
   }
   const rows = await res.json();
   const row = Array.isArray(rows) ? rows[0] : null;
-  if (row?.unit_cost != null) cachedUnitCostInput = normalizeUnitCost(row.unit_cost);
-  if (kellyRatioColumnAvailable) {
-    const kelly = normalizeKellyRatio(row?.kelly_ratio);
-    if (kelly != null) {
-      cachedKellyRatio = kelly;
-      persistKellyRatioFallback(kelly);
-    } else {
-      loadCachedKellyRatioFallback();
-    }
-  } else {
-    loadCachedKellyRatioFallback();
+  if (unitCostSyncPending) {
+    saveAppSettings({ unit_cost: getTotalCapital() }).catch(() => {});
+  } else if (row?.unit_cost != null) {
+    cachedUnitCostInput = normalizeUnitCost(row.unit_cost);
+    persistUnitCostFallback(cachedUnitCostInput);
   }
   if (defaultTimeframeColumnAvailable && row?.default_timeframe != null) {
     applyDefaultTimeframeLocal(row.default_timeframe, { syncFront: !editingStrategyId });
@@ -980,15 +931,6 @@ async function saveAppSettings(patch = {}) {
 
   if (Object.prototype.hasOwnProperty.call(patch, 'unit_cost')) {
     payload.unit_cost = normalizeUnitCost(patch.unit_cost);
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'kelly_ratio')) {
-    const kelly = normalizeKellyRatio(patch.kelly_ratio);
-    if (kellyRatioColumnAvailable) payload.kelly_ratio = kelly;
-    else {
-      cachedKellyRatio = kelly;
-      persistKellyRatioFallback(kelly);
-      localOnlyApplied = true;
-    }
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'default_timeframe')) {
     const timeframe = normalizeDefaultTimeframe(patch.default_timeframe);
@@ -1046,13 +988,6 @@ async function saveAppSettings(patch = {}) {
     if (markMissingSettingsColumn(errorText)) {
       const retryPatch = {};
       if (payload.unit_cost != null) retryPatch.unit_cost = payload.unit_cost;
-      if (payload.kelly_ratio != null) {
-        if (kellyRatioColumnAvailable) retryPatch.kelly_ratio = payload.kelly_ratio;
-        else {
-          cachedKellyRatio = payload.kelly_ratio;
-          persistKellyRatioFallback(payload.kelly_ratio);
-        }
-      }
       if (payload.default_timeframe != null) {
         if (defaultTimeframeColumnAvailable) retryPatch.default_timeframe = payload.default_timeframe;
         else applyDefaultTimeframeLocal(payload.default_timeframe);
@@ -1070,10 +1005,10 @@ async function saveAppSettings(patch = {}) {
     }
     throw new Error(errorText || `HTTP ${res.status}`);
   }
-  if (payload.unit_cost != null) cachedUnitCostInput = payload.unit_cost;
-  if (payload.kelly_ratio != null) {
-    cachedKellyRatio = payload.kelly_ratio;
-    persistKellyRatioFallback(payload.kelly_ratio);
+  if (payload.unit_cost != null) {
+    cachedUnitCostInput = payload.unit_cost;
+    persistUnitCostFallback(payload.unit_cost);
+    unitCostSyncPending = false;
   }
   if (payload.default_timeframe != null) {
     applyDefaultTimeframeLocal(payload.default_timeframe, { syncFront: !editingStrategyId });
@@ -2369,7 +2304,7 @@ const AI_ANALYSIS_SECTIONS = [
       '核心点位 = 三线均值；止损 = 前 25 根K线的高点（做空）/低点（做多），不含信号当根。',
       '时间间隔：与上一张开单开始时间间隔 ≥10 小时。同时只做一单。',
       '开单环境暂不作为开单条件。空间不设 ≥0.7% 限制。',
-      '五档挂单：50% / 20% / 00% / -20% / -50%，可用本金五档均分。价格和数量仍按原止损计算。',
+      '五档挂单：50% / 20% / 00% / -20% / -50%，可用本金 = 本金 / 3，再五档均分。价格和数量仍按原止损计算。',
       '严格按照时间和点位：信号出现后按原定开始时间、核心点位、止损点位和五档价格挂单。挂单有效期 12 小时。',
       '挂不上不硬挂：12 小时内一档都没成交就踏空，不改市价进场。',
       '双倍止损：实际止损价 = 核心点位 + 2 ×（原止损 − 核心点位）。档位价格、数量、止盈仍按原止损空间计算。',
@@ -2749,15 +2684,14 @@ async function enterAuthenticatedApp() {
   loadDeveloperMode();
   loadDoubleStopLoss();
   loadDefaultTimeframe();
-  loadCachedKellyRatioFallback();
+  loadCachedUnitCostFallback();
   syncDeveloperModeUI();
   syncDefaultTimeframeUI();
   syncUnitCostUI();
   try {
     await fetchAppSettings();
   } catch {
-    cachedUnitCostInput = UNIT_COST_DEFAULT;
-    loadCachedKellyRatioFallback();
+    loadCachedUnitCostFallback();
     restoreConfigForm();
   }
   setPage('admin');
@@ -7971,30 +7905,18 @@ const btnTabAdmin = document.getElementById('btn-tab-admin');
 if (btnTabAdmin) btnTabAdmin.addEventListener('click', () => setPage('admin'));
 const btnTabStats = document.getElementById('btn-tab-stats');
 if (btnTabStats) btnTabStats.addEventListener('click', () => setPage('stats'));
-document.querySelectorAll('[data-unit-cost]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const next = btn.getAttribute('data-unit-cost');
-    setUnitCost(next)
-      .then((changed) => {
-        if (changed) showToast(`单位本金已设为 ${normalizeUnitCost(next)}`);
-      })
-      .catch(() => {});
+const unitCostInput = document.getElementById('unit-cost-input');
+if (unitCostInput) {
+  unitCostInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    unitCostInput.blur();
   });
-});
-function bindMultiplierStep(id, delta) {
-  const btn = document.getElementById(id);
-  if (!btn) return;
-  btn.addEventListener('click', () => {
-    stepMultiplier(delta)
-      .then((changed) => {
-        if (changed) showToast(`倍数已设为 ${getMultiplier()}`);
-      })
-      .catch(() => {});
+  unitCostInput.addEventListener('blur', () => {
+    commitUnitCostInput().catch(() => {});
   });
 }
-bindMultiplierStep('multiplier-dec', -1);
-bindMultiplierStep('multiplier-inc', 1);
-syncMultiplierUI();
+syncUnitCostUI();
 const doubleStopToggle = document.getElementById('double-stop-toggle');
 if (doubleStopToggle) {
   doubleStopToggle.addEventListener('click', () => {
