@@ -1339,6 +1339,7 @@ const STRATEGY_VIEW_MODE_COUNTER = 'counter_trend';
 /** 趋势力预测模式暂时关闭，后期再打开 */
 const ADMIN_COUNTER_TREND_MODE_ENABLED = false;
 const STRATEGY_VIEW_MODE_TIER_ASSIST = 'tier_assist';
+const STRATEGY_VIEW_MODE_PLAN = 'plan_order';
 
 function normalizeStrategyViewMode(value) {
   if (value === STRATEGY_VIEW_MODE_COUNTER) return STRATEGY_VIEW_MODE_COUNTER;
@@ -1714,8 +1715,29 @@ function buildAssistConcessionsFromRow(row) {
   return buildAssistConcessionItems(from, to, null, decimalPlaces, getAssistDisplayTierOpenCost(row));
 }
 
+function canShowPlanOrder(row) {
+  if (getAdminStrategyTypeInfo(row).type !== 'trend') return false;
+  const entry = toNumber(row?.entryPrice);
+  const stop = toNumber(row?.stopLossPrice);
+  return entry != null && stop != null && entry !== stop;
+}
+
+function isAdminPlanOrderView(row) {
+  return !isGuestAccount()
+    && canShowPlanOrder(row)
+    && normalizeViewState(row?.viewState).adminPlanOrder === true;
+}
+
+function withAdminPlanOrderFlag(viewState, enabled) {
+  const next = { ...normalizeViewState(viewState) };
+  if (enabled) next.adminPlanOrder = true;
+  else delete next.adminPlanOrder;
+  return next;
+}
+
 function isAdminCounterTrendView(row) {
   return ADMIN_COUNTER_TREND_MODE_ENABLED
+    && !isAdminPlanOrderView(row)
     && canShowCounterTrend(row)
     && normalizeStrategyViewMode(row?.viewMode) === STRATEGY_VIEW_MODE_COUNTER;
 }
@@ -3747,21 +3769,17 @@ function buildStopReversePlan(row, decimalPlaces = 0) {
   };
 }
 
-function renderAdminStopReverseHtml(row, decimalPlaces = 0) {
+function renderAdminPlanOrderHtml(row, decimalPlaces = 0) {
   const plan = buildStopReversePlan(row, decimalPlaces);
   if (!plan) return '';
-  const sideMod = plan.side === 'short' ? 'short' : 'long';
   return [
-    '<div class="admin-item__reverse" aria-label="计划委托止损反开">',
-    '<div class="admin-item__reverse-head">',
-    '<span class="admin-item__reverse-title">止损反开</span>',
-    `<span class="admin-item__side admin-item__side--${sideMod}" aria-label="反开${escapeHtml(plan.sideLabel)}">反开${escapeHtml(plan.sideLabel)}</span>`,
-    '</div>',
-    '<div class="admin-item__reverse-grid">',
-    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '起点', plan.entryLabel, '反开起点'),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '数量', plan.quantityLabel, '反开数量'),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '止盈', plan.takeProfitLabel, '反开止盈'),
-    renderAdminTpSlBlock('admin-item__tp-sl-item--reverse', '止损', plan.stopLabel, '反开止损'),
+    '<div class="admin-item__plan-group" aria-label="计划委托">',
+    '<p class="admin-item__plan-title">止损反开</p>',
+    '<div class="admin-item__plan-order" aria-label="止损反开">',
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-price', '起点', plan.entryLabel, '止损反开起点'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-qty', '数量', plan.quantityLabel, '止损反开数量'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-tp', '止盈', plan.takeProfitLabel, '止损反开止盈'),
+    renderAdminTpSlBlock('admin-item__tp-sl-item--plan-sl', '止损', plan.stopLabel, '止损反开止损'),
     '</div>',
     '</div>',
   ].join('');
@@ -5491,6 +5509,7 @@ function resetAdminPageState() {
   selectedStrategyIds.clear();
   visibleAdminStrategyIds = [];
   isDeletingStrategies = false;
+  updatingAdminViewModeIds.clear();
   renderAdminControls();
   updateAdminSelectionControls();
 }
@@ -5500,6 +5519,7 @@ let isDeletingStrategies = false;
 let isAdminSelectionMode = false;
 let visibleAdminStrategyIds = [];
 let latestAdminRows = [];
+let updatingAdminViewModeIds = new Set();
 let expandedCounterTrendIds = new Set();
 
 function getVisibleAdminStrategyIds() {
@@ -5951,10 +5971,88 @@ function getAdminCurrentModeTagHtml(row) {
   if (type !== 'trend') return '';
   const id = String(row?.id ?? '').trim();
   if (!id) return '';
+  const syncing = updatingAdminViewModeIds.has(id);
+  const isPlan = isAdminPlanOrderView(row);
   const isCounter = isAdminCounterTrendView(row);
-  const label = isCounter ? '趋势力预测' : '趋势立项';
-  const mod = isCounter ? 'counter' : 'trend';
-  return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
+  const guestReadOnly = isGuestAccount();
+  const canCycle = !guestReadOnly
+    && !syncing
+    && (isPlan || isCounter || (ADMIN_COUNTER_TREND_MODE_ENABLED && canShowCounterTrend(row)) || canShowPlanOrder(row));
+  const label = isPlan ? '计划委托' : (isCounter ? '趋势力预测' : '趋势立项');
+  const mod = isPlan ? 'plan' : (isCounter ? 'counter' : 'trend');
+  if (!canCycle) {
+    return `<span class="admin-mode-tag admin-mode-tag--${mod}" aria-label="${label}">${label}</span>`;
+  }
+  return [
+    '<button type="button"',
+    ` class="admin-mode-tag admin-mode-tag--${mod} is-clickable${syncing ? ' is-syncing' : ''}"`,
+    ` data-admin-mode-cycle data-id="${escapeHtml(id)}"`,
+    ` aria-label="点击切换模式，当前${label}"`,
+    ' title="点击切换模式"',
+    '>',
+    label,
+    '</button>',
+  ].join('');
+}
+
+function getNextCycledViewMode(row) {
+  if (isAdminPlanOrderView(row)) return STRATEGY_VIEW_MODE_TREND;
+  if (isAdminCounterTrendView(row)) {
+    return canShowPlanOrder(row) ? STRATEGY_VIEW_MODE_PLAN : STRATEGY_VIEW_MODE_TREND;
+  }
+  if (ADMIN_COUNTER_TREND_MODE_ENABLED && canShowCounterTrend(row)) return STRATEGY_VIEW_MODE_COUNTER;
+  if (canShowPlanOrder(row)) return STRATEGY_VIEW_MODE_PLAN;
+  return null;
+}
+
+async function setAdminStrategyViewMode(strategyId, row, nextViewMode) {
+  const id = String(strategyId ?? '').trim();
+  const requested = String(nextViewMode ?? '').trim();
+  const nextIsPlan = requested === STRATEGY_VIEW_MODE_PLAN;
+  const nextMode = nextIsPlan ? STRATEGY_VIEW_MODE_TREND : coerceSupportedViewMode(nextViewMode);
+  if (!id || updatingAdminViewModeIds.has(id)) return false;
+  if (isGuestAccount()) {
+    showToast('游客账号仅可查看后台');
+    return false;
+  }
+  if (nextIsPlan && !canShowPlanOrder(row)) {
+    showToast('当前单据无法切换计划委托');
+    return false;
+  }
+  if (nextMode === STRATEGY_VIEW_MODE_COUNTER && (!ADMIN_COUNTER_TREND_MODE_ENABLED || !canShowCounterTrend(row))) {
+    showToast('当前单据无法切换趋势力预测');
+    return false;
+  }
+  const prevViewMode = normalizeStrategyViewMode(row?.viewMode);
+  const prevViewState = normalizeViewState(row?.viewState);
+  const nextViewState = withAdminPlanOrderFlag(prevViewState, nextIsPlan);
+  const viewStateChanged = JSON.stringify(nextViewState) !== JSON.stringify(prevViewState);
+  if (prevViewMode === nextMode && !viewStateChanged) return true;
+
+  updatingAdminViewModeIds.add(id);
+  latestAdminRows = latestAdminRows.map((item) => (
+    String(item?.id ?? '').trim() === id
+      ? { ...item, viewMode: nextMode, viewState: nextViewState }
+      : item
+  ));
+  renderAdminListItems();
+  let ok = true;
+  try {
+    await updateStrategyView(id, { viewMode: nextMode, viewState: nextViewState });
+  } catch (err) {
+    ok = false;
+    console.error('[admin-view-mode-sync]', err);
+    latestAdminRows = latestAdminRows.map((item) => (
+      String(item?.id ?? '').trim() === id
+        ? { ...item, viewMode: prevViewMode, viewState: prevViewState }
+        : item
+    ));
+    showToast('视图切换失败，请稍后重试');
+  } finally {
+    updatingAdminViewModeIds.delete(id);
+    renderAdminListItems();
+  }
+  return ok;
 }
 
 function buildAdminListItemHtml(row) {
@@ -5963,11 +6061,15 @@ function buildAdminListItemHtml(row) {
   const sideRaw = String(row?.positionSide ?? '').trim();
   const nameRaw = String(row?.strategyName ?? '').trim();
   const visibleName = getAdminVisibleStrategyName(nameRaw);
-  const showCounterTrend = Boolean(rawId && isAdminCounterTrendView(row));
+  const showPlanOrder = Boolean(rawId && isAdminPlanOrderView(row));
+  const planOrder = showPlanOrder ? buildStopReversePlan(row, getAdminPriceDecimalPlacesFromRow(row)) : null;
+  const showCounterTrend = Boolean(rawId && !showPlanOrder && isAdminCounterTrendView(row));
   const showTierAssistView = Boolean(rawId && isAdminTierAssistView(row));
   const linkedTier = showTierAssistView ? buildLinkedTierAssistDisplay(row) : null;
   const baseSideMod = getPositionSideMod(sideRaw);
-  const sideMod = linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod;
+  const sideMod = planOrder
+    ? getPositionSideMod(planOrder.side)
+    : (linkedTier ? getPositionSideMod(linkedTier.side) : baseSideMod);
   const strategyType = getAdminStrategyTypeInfo(row);
   const isAssistStrategy = strategyType.type === 'assist';
   const isTierAssistStrategy = strategyType.type === 'tier_assist';
@@ -6072,7 +6174,9 @@ function buildAdminListItemHtml(row) {
   const doubleStopLabel = isDoubleStopLoss
     ? buildDoubleStopLossLabel(stopRefEntry, stopRefPrice, priceDecimalPlaces)
     : null;
-  const tableBodyHtml = [
+  const tableBodyHtml = showPlanOrder
+    ? renderAdminPlanOrderHtml(row, priceDecimalPlaces)
+    : [
       renderAdminConcessionsHtml(concessions, stopLabel, {
         priceDecimalPlaces,
         assistLabels: isAssistLikeStrategy,
@@ -6108,15 +6212,6 @@ function buildAdminListItemHtml(row) {
             doubleStopLabel != null ? DOUBLE_STOP_LOSS_MULTIPLE : 1,
           ),
         }),
-      // 游客、趋势力预测、趋势辅助不展示止损反开
-      (showCounterTrend
-        || guestReadOnly
-        || strategyType.type !== 'trend'
-        || showTierAssistView
-        || isAssistLikeStrategy
-        || isTierAssistStrategy)
-        ? ''
-        : renderAdminStopReverseHtml(row, priceDecimalPlaces),
     ].join('');
   const timeRange = showTimeMeta
     ? escapeHtml(formatAdminTimeRange(startAt, endAt))
@@ -6184,7 +6279,7 @@ function buildAdminListItemHtml(row) {
     ? `<div class="admin-item__head-right">${headRightInner}</div>`
     : '';
   return [
-    `<article class="admin-item admin-item--${sideMod}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${visibleName ? ` data-strategy-name="${escapeHtml(visibleName)}"` : ''}>`,
+    `<article class="admin-item admin-item--${sideMod}${showPlanOrder ? ' admin-item--plan-order' : ''}${showCounterTrend ? ' admin-item--counter-trend' : ''}${isAssistStrategy ? ' admin-item--assist' : ''}${showTierAssistView || isTierAssistStrategy ? ' admin-item--tier-assist' : ''}" data-id="${id}"${visibleName ? ` data-strategy-name="${escapeHtml(visibleName)}"` : ''}>`,
     '<header class="admin-item__head">',
     selectHtml,
     '<div class="admin-item__head-main">',
@@ -8151,6 +8246,23 @@ if (adminListEl) {
       const ok = await copyTextToClipboard(text);
       if (ok) markAdminCopyCurrent(copyBtn);
       showToast(ok ? '已复制' : '复制失败');
+      return;
+    }
+
+    const modeCycleBtn = target.closest('[data-admin-mode-cycle]');
+    if (modeCycleBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = String(modeCycleBtn.getAttribute('data-id') ?? '').trim();
+      if (!id || modeCycleBtn.disabled) return;
+      const row = latestAdminRows.find((item) => String(item?.id ?? '').trim() === id);
+      if (!row) return;
+      const nextMode = getNextCycledViewMode(row);
+      if (!nextMode) {
+        showToast('当前单据无法切换模式');
+        return;
+      }
+      setAdminStrategyViewMode(id, row, nextMode);
       return;
     }
 
